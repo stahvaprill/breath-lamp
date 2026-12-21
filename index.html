@@ -563,6 +563,21 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         let st;
         if (S.lens) { try { st = await open({ deviceId: { exact: S.lens } }); } catch (e) { S.lens = ''; save(); } }
         if (!st) st = await open({ facingMode: { ideal: 'environment' } });
+        // The default rear camera on multi-lens phones is a combined camera that hops between
+        // lenses when something is close. Pin one physical lens so it stays put.
+        try {
+          const all = await navigator.mediaDevices.enumerateDevices();
+          c.lenses = all.filter(d => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label) && !/dual|triple/i.test(d.label));
+          if (!S.lens && c.lenses.length) {
+            const main = c.lenses.find(d => !/ultra|tele/i.test(d.label)) || c.lenses[0];
+            const t0 = st.getVideoTracks()[0];
+            if (main.deviceId !== (t0.getSettings ? t0.getSettings().deviceId : '')) {
+              const pinned = await open({ deviceId: { exact: main.deviceId } }).catch(() => null);
+              if (pinned) { st.getTracks().forEach(t => t.stop()); st = pinned; }
+            }
+            if (st.getVideoTracks()[0].getSettings().deviceId === main.deviceId) { S.lens = main.deviceId; save(); }
+          }
+        } catch (e) {}
         if (!(mode === 'running' && S.camera)) { st.getTracks().forEach(t => t.stop()); starting = false; c.state = 'off'; return; }
         stream = st; video.srcObject = st;
         await video.play().catch(() => {});
@@ -570,10 +585,6 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         c.lensLabel = track.label || '';
         // Ask for the fastest frame rate this lens offers (capped at 120): finer beat timing.
         try { const fr = track.getCapabilities && track.getCapabilities().frameRate; if (fr && fr.max > 30) want.frameRate = { ideal: Math.min(120, fr.max) }; } catch (e) {}
-        try {
-          const all = await navigator.mediaDevices.enumerateDevices();
-          c.lenses = all.filter(d => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label));
-        } catch (e) { c.lenses = []; }
         await applyCam(false);
         resetTrack(); lastT = null; offset = null; c.state = 'nofinger';
         schedule();
