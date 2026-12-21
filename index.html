@@ -355,7 +355,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 
     <div class="group">
       <label class="switch" for="tones"><input type="checkbox" id="tones" checked><span class="label">Breath tones</span></label>
-      <p class="hint">A rising tone when it is time to breathe in, a lower falling tone to breathe out.</p>
+      <p class="hint">A singing-bowl chime when it is time to breathe in, and a lower bowl to breathe out.</p>
       <label class="switch" for="sound"><input type="checkbox" id="sound" checked><span class="label">Ambient sound</span></label>
       <div class="row"><label class="label" for="vol">Volume</label><span class="value" id="volVal"></span></div>
       <input type="range" id="vol" min="0" max="1" step="0.05" value="0.5">
@@ -451,23 +451,27 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     ambient.gain.setTargetAtTime(S.sound ? 1 : 0, ctx.currentTime, 0.3);
     if (mode === 'running') ctx.resume?.().catch(() => {});
   }
-  // Breath cue: a soft rising tone for "in", a lower falling tone for "out".
+  // Breath cue in the style of a sound-bath singing bowl: a soft strike, bell-like overtones
+  // that are not exact multiples of the note, a slow shimmer from two slightly detuned
+  // voices, and a long ring. A higher bowl for "in", a lower one a fifth below for "out".
   function cue(inhale) {
     if (!ctx || !S.tones || mode !== 'running') return;
-    const t = ctx.currentTime;
-    const [f0, f1] = inhale ? [330, 494] : [392, 262];
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.32, t + 0.05);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
-    g.connect(master);
-    [[1, 1], [2, 0.18]].forEach(([mult, lvl]) => {
-      const o = ctx.createOscillator(), og = ctx.createGain();
-      o.type = 'sine'; og.gain.value = lvl;
-      o.frequency.setValueAtTime(f0 * mult, t);
-      o.frequency.exponentialRampToValueAtTime(f1 * mult, t + 0.7);
-      o.connect(og).connect(g); o.start(t); o.stop(t + 1.5);
+    const t = ctx.currentTime, base = inhale ? 396 : 264;
+    const out = ctx.createGain(); out.gain.value = 0.34; out.connect(master);
+    // [overtone ratio, loudness, ring time in seconds, shimmer rate in Hz]
+    [[1, 0.5, 6.5, 0.7], [2.71, 0.2, 3.4, 1.1], [5.15, 0.07, 1.7, 1.6]].forEach(([ratio, lvl, ring, beat]) => {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(lvl, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
+      g.connect(out);
+      [0, beat].forEach(d => {
+        const o = ctx.createOscillator(), og = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = base * ratio + d; og.gain.value = 0.5;
+        o.connect(og).connect(g); o.start(t); o.stop(t + ring + 0.1);
+      });
     });
+    setTimeout(() => { try { out.disconnect(); } catch (e) {} }, 7500);
   }
 
   // ---------- controls ----------
