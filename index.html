@@ -36,21 +36,20 @@ body {
 }
 .app {
   height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  display: flex;
 }
 
 /* ---------- stage ---------- */
 .stage {
   position: relative;
-  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  overflow-x: hidden; overflow-y: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 28px 24px 28px;
-  min-height: 0;
+  gap: 16px;
+  padding: 20px 20px 24px;
 }
 .wash {              /* light the lamp throws on the room */
   position: absolute; inset: -20%;
@@ -87,7 +86,7 @@ h1 {
   min-height: 0;
 }
 .shade {
-  width: clamp(150px, 26vh, 220px);
+  width: clamp(120px, 21vh, 220px);
   aspect-ratio: 5 / 7;
   border-radius: 50% 50% 46% 46% / 42% 42% 30% 30%;
   background:
@@ -109,7 +108,7 @@ h1 {
   box-shadow: 0 14px 30px rgb(0 0 0 / .5);
 }
 .cue {
-  margin-top: 30px;
+  margin-top: 22px;
   text-align: center;
 }
 .cue-word {
@@ -171,14 +170,38 @@ h1 {
 select { font: inherit; color: var(--ink); background: var(--wall); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; max-width: 64%; }
 .btn.small { padding: 7px 12px; font-size: 13px; font-weight: 500; }
 
-/* ---------- panel ---------- */
-.panel {
-  background: var(--wall);
-  border-left: 1px solid var(--line);
-  padding: 28px 24px;
-  display: flex; flex-direction: column; gap: 26px;
-  overflow-y: auto;
+/* ---------- dock: everything you touch during a session ---------- */
+.dock { width: min(100%, 420px); display: flex; flex-direction: column; gap: 12px; }
+.dock .pad, .dock .pulse { width: 100%; }
+.sync { display: flex; flex-direction: column; gap: 8px; padding: 0 4px; }
+.sync .hint { font-size: 12.5px; min-height: 2.9em; }
+.top-right { display: flex; align-items: center; gap: 10px; }
+.cog {
+  appearance: none; border: 1px solid var(--line); background: rgb(20 17 15 / .5); color: var(--ink);
+  width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none;
 }
+.cog:hover { background: var(--wall); }
+
+/* ---------- settings sheet ---------- */
+dialog.sheet {
+  border: none; padding: 0; margin: 0 0 0 auto;
+  width: min(400px, 100%); max-width: 100%; height: 100%; max-height: 100%;
+  background: var(--wall); color: var(--ink);
+  border-left: 1px solid var(--line);
+}
+dialog.sheet::backdrop { background: rgb(0 0 0 / .55); }
+.sheet-head {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 16px 20px; background: var(--wall); border-bottom: 1px solid var(--line);
+}
+.sheet-head h2 { font-family: var(--font-display); font-weight: 400; font-size: 20px; margin: 0; }
+.sheet-body { padding: 8px 20px 32px; display: flex; flex-direction: column; }
+.sect { display: flex; flex-direction: column; gap: 18px; padding: 18px 0 22px; border-bottom: 1px solid var(--line); }
+.sect h3 { font-family: var(--font-display); font-weight: 400; font-size: 17px; margin: 0; color: var(--ink-soft); }
+details.more summary { cursor: pointer; color: var(--ink-soft); font-size: 14px; padding: 4px 0; }
+details.more[open] summary { margin-bottom: 10px; }
+details.about { padding-top: 16px; }
 .actions { display: flex; gap: 10px; }
 .btn {
   appearance: none; font: inherit; font-weight: 600;
@@ -239,17 +262,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .summary tr.best td { color: rgb(var(--blue)); font-weight: 600; }
 .btn:disabled { opacity: .45; cursor: default; }
 
-.about { margin-top: auto; border-top: 1px solid var(--line); padding-top: 16px; }
 .about p { margin: 0 0 8px; color: var(--ink-soft); font-size: 13px; max-width: 60ch; }
 .about p:last-child { margin: 0; }
 
 :focus-visible { outline: 2px solid rgb(var(--blue)); outline-offset: 3px; }
 
-@media (max-width: 820px) {
-  .app { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 100%; }
-  .panel { overflow-y: visible; border-left: none; border-top: 1px solid var(--line); padding: 24px 16px 32px; }
-  .stage { padding: 20px 16px 24px; min-height: 540px; }
-}
 @media (prefers-reduced-motion: reduce) {
   .shade { transform: none; }
   .pad, .meter i { transition: none; }
@@ -258,13 +275,17 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 </head>
 <body>
 <div class="app">
-
   <main class="stage" id="stage">
     <div class="wash" aria-hidden="true"></div>
 
     <div class="top">
       <h1>Breath lamp</h1>
-      <div class="clock" id="clock" aria-live="off"><b>3:00</b> session</div>
+      <div class="top-right">
+        <div class="clock" id="clock" aria-live="off"><b>3:00</b> session</div>
+        <button class="cog" id="cogBtn" type="button" aria-label="Settings" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+      </div>
     </div>
 
     <div class="lamp-wrap">
@@ -276,110 +297,129 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       </div>
     </div>
 
-    <button class="pad" id="pad" type="button" aria-pressed="false">
-      <span class="dot" aria-hidden="true"></span>
-      <span>Hold while you breathe in <small>or hold Space</small></span>
-    </button>
-
-    <div class="pulse" id="pulse" hidden>
-      <canvas id="wave" width="240" height="88" aria-hidden="true"></canvas>
-      <div class="pulse-text">
-        <b id="hr">Pulse</b>
-        <span id="pulseMsg" aria-live="polite">Begin, then rest a fingertip over the rear camera.</span>
+    <div class="dock">
+      <div class="summary" id="summary" hidden>
+        <h2>Session complete</h2>
+        <p id="summaryText"></p>
+        <div id="summaryExtra"></div>
+        <button class="btn small" id="resumeBtn" type="button" style="margin-top:10px" hidden>Resume</button>
       </div>
-      <button class="btn" id="simBtn" type="button" hidden>Simulate</button>
-      <video id="cam" playsinline muted></video>
+
+      <button class="pad" id="pad" type="button" aria-pressed="false">
+        <span class="dot" aria-hidden="true"></span>
+        <span>Hold while you breathe in <small>or hold Space</small></span>
+      </button>
+
+      <div class="pulse" id="pulse" hidden>
+        <canvas id="wave" width="240" height="88" aria-hidden="true"></canvas>
+        <div class="pulse-text">
+          <b id="hr">Pulse</b>
+          <span id="pulseMsg" aria-live="polite">Begin, then rest a fingertip over the rear camera.</span>
+        </div>
+        <button class="btn" id="simBtn" type="button" hidden>Simulate</button>
+        <video id="cam" playsinline muted></video>
+      </div>
+
+      <div class="sync">
+        <div class="row"><span class="label" id="syncLabel">Your sync with the light</span><span class="value" id="syncVal">Not tracking</span></div>
+        <div class="meter" aria-hidden="true"><i id="needle"></i></div>
+        <p class="hint" id="paceHint">Hold the pad each time you inhale and let go to exhale. The lamp turns blue as your breath matches its rhythm.</p>
+      </div>
+
+      <div class="actions">
+        <button class="btn primary" id="go" type="button">Begin session</button>
+        <button class="btn" id="end" type="button" hidden>End</button>
+      </div>
     </div>
   </main>
-
-  <aside class="panel">
-    <div class="actions">
-      <button class="btn primary" id="go" type="button">Begin session</button>
-      <button class="btn" id="end" type="button" hidden>End</button>
-    </div>
-
-    <div class="summary" id="summary" hidden>
-      <h2>Session complete</h2>
-      <p id="summaryText"></p>
-      <div id="summaryExtra"></div>
-      <button class="btn small" id="resumeBtn" type="button" style="margin-top:10px" hidden>Resume</button>
-    </div>
-
-    <div class="group">
-      <div class="row"><span class="label" id="syncLabel">Your sync with the light</span><span class="value" id="syncVal">Not tracking</span></div>
-      <div class="meter" aria-hidden="true"><i id="needle"></i></div>
-      <div class="meter-ends"><span>Settling</span><span>In sync</span></div>
-      <p class="hint" id="paceHint">Hold the pad each time you inhale and let go to exhale. The lamp turns blue as your breath matches its rhythm.</p>
-    </div>
-
-    <div class="group" id="levelGroup">
-      <span class="label" id="lvlLabel">How hard blue is to reach</span>
-      <div class="seg three" role="radiogroup" aria-labelledby="lvlLabel">
-        <label><input type="radio" name="level" id="lvl-gentle" value="gentle"><span>Gentle</span></label>
-        <label><input type="radio" name="level" id="lvl-standard" value="standard" checked><span>Standard</span></label>
-        <label><input type="radio" name="level" id="lvl-demanding" value="demanding"><span>Demanding</span></label>
-      </div>
-      <p class="hint" id="lvlHint"></p>
-    </div>
-
-    <div class="group">
-      <div class="row">
-        <label class="switch" for="camOn"><input type="checkbox" id="camOn" checked><span class="label">Read pulse with camera</span></label>
-      </div>
-      <div class="row">
-        <label class="switch" for="flashOn"><input type="checkbox" id="flashOn" checked><span class="label">Use the flash</span></label>
-        <span class="value" id="flashVal"></span>
-      </div>
-      <p class="hint">Hold the phone and cover the rear camera with a fingertip, lightly and still. If the flash does not come on by itself, try the flashlight from Control Center, or hold your finger up to a bright lamp or window.</p>
-      <div class="row" style="align-items:center"><label class="label" for="lensSel">Camera</label>
-        <select id="lensSel"><option value="">Automatic (main rear lens)</option></select></div>
-      <p class="hint" id="lensName"></p>
-      <p class="hint" id="camInfo"></p>
-      <p class="hint">The small preview in the pulse strip shows what the camera sees, so you can tell which lens to cover. If your finger gets warm, cover only the lens and let the flash shine beside your fingertip, or turn the flash off and face a bright light.</p>
-    </div>
-
-    <div class="group">
-      <div class="row"><label class="label" for="bpm">Pace</label><span class="value" id="bpmVal"></span></div>
-      <input type="range" id="bpm" min="4.5" max="7" step="0.1" value="5.5">
-      <p class="hint" id="splitVal"></p>
-      <div class="row">
-        <label class="switch" for="autoOn"><input type="checkbox" id="autoOn"><span class="label">Adjust pace automatically</span></label>
-        <span class="value" id="autoVal"></span>
-      </div>
-      <p class="hint">During a session, nudges the pace by 0.1 about every 80 seconds toward whichever gives the bigger, steadier heart rate swing. It stays within 0.5 of the pace you started at and needs the camera.</p>
-      <div class="row" style="align-items:center"><button class="btn small" id="testBtn" type="button">Find my pace</button></div>
-      <p class="hint">A 10-minute test with a fingertip on the camera: two minutes at each of five paces. It then sets the pace your heart responds to most.</p>
-    </div>
-
-    <div class="group">
-      <span class="label" id="lenLabel">Session length</span>
-      <div class="seg" role="radiogroup" aria-labelledby="lenLabel">
-        <label><input type="radio" name="mins" id="mins3" value="3" checked><span>3 min</span></label>
-        <label><input type="radio" name="mins" id="mins5" value="5"><span>5</span></label>
-        <label><input type="radio" name="mins" id="mins10" value="10"><span>10</span></label>
-        <label><input type="radio" name="mins" id="mins20" value="20"><span>20</span></label>
-      </div>
-    </div>
-
-    <div class="group">
-      <div class="row"><label class="label" for="bright">Brightness</label><span class="value" id="brightVal"></span></div>
-      <input type="range" id="bright" min="0.3" max="1" step="0.05" value="0.85">
-    </div>
-
-    <div class="group">
-      <label class="switch" for="tones"><input type="checkbox" id="tones" checked><span class="label">Breath tones</span></label>
-      <p class="hint">A singing-bowl chime when it is time to breathe in, and a lower bowl to breathe out.</p>
-      <label class="switch" for="sound"><input type="checkbox" id="sound" checked><span class="label">Ambient sound</span></label>
-      <div class="row"><label class="label" for="vol">Volume</label><span class="value" id="volVal"></span></div>
-      <input type="range" id="vol" min="0" max="1" step="0.05" value="0.5">
-    </div>
-
-    <div class="about">
-      <p>Resonance breathing is slow, even breathing at about 4.5 to 7 breaths a minute, with the exhale a little longer than the inhale. Most people settle near 5.5 to 6. Try a few paces and keep the one that feels easiest.</p>
-      <p>With the camera on, the page watches your fingertip redden with each heartbeat and measures how much your heart rate rises and falls with each breath. The lamp turns blue as that wave grows steady. Video never leaves your phone. This is a relaxation aid, not a medical device.</p>
-    </div>
-  </aside>
 </div>
+
+<dialog class="sheet" id="settings" aria-labelledby="setTitle">
+  <div class="sheet-head">
+    <h2 id="setTitle">Settings</h2>
+    <button class="btn small" id="closeSet" type="button">Done</button>
+  </div>
+  <div class="sheet-body">
+
+    <section class="sect">
+      <h3>Session</h3>
+      <div class="group">
+        <span class="label" id="lenLabel">Length</span>
+        <div class="seg" role="radiogroup" aria-labelledby="lenLabel">
+          <label><input type="radio" name="mins" id="mins3" value="3" checked><span>3 min</span></label>
+          <label><input type="radio" name="mins" id="mins5" value="5"><span>5</span></label>
+          <label><input type="radio" name="mins" id="mins10" value="10"><span>10</span></label>
+          <label><input type="radio" name="mins" id="mins20" value="20"><span>20</span></label>
+        </div>
+      </div>
+      <div class="group">
+        <div class="row"><label class="label" for="bpm">Pace</label><span class="value" id="bpmVal"></span></div>
+        <input type="range" id="bpm" min="4.5" max="7" step="0.1" value="5.5">
+        <p class="hint" id="splitVal"></p>
+      </div>
+      <div class="group">
+        <div class="row">
+          <label class="switch" for="autoOn"><input type="checkbox" id="autoOn"><span class="label">Adjust pace automatically</span></label>
+          <span class="value" id="autoVal"></span>
+        </div>
+        <p class="hint">Small nudges during a session toward the pace your heart responds to most. Needs the camera.</p>
+      </div>
+      <div class="group">
+        <div class="row" style="align-items:center"><span class="hint" style="flex:1">A 10-minute test that sets your best pace.</span><button class="btn small" style="flex:none" id="testBtn" type="button">Find my pace</button></div>
+      </div>
+    </section>
+
+    <section class="sect">
+      <h3>Pulse</h3>
+      <div class="group">
+        <label class="switch" for="camOn"><input type="checkbox" id="camOn" checked><span class="label">Read pulse with camera</span></label>
+        <div class="row">
+          <label class="switch" for="flashOn"><input type="checkbox" id="flashOn" checked><span class="label">Use the flash</span></label>
+          <span class="value" id="flashVal"></span>
+        </div>
+        <p class="hint">Cover the rear lens with a fingertip, lightly and still. With the flash off, face your finger toward a bright light.</p>
+      </div>
+      <div class="group" id="levelGroup">
+        <span class="label" id="lvlLabel">How hard blue is to reach</span>
+        <div class="seg three" role="radiogroup" aria-labelledby="lvlLabel">
+          <label><input type="radio" name="level" id="lvl-gentle" value="gentle"><span>Gentle</span></label>
+          <label><input type="radio" name="level" id="lvl-standard" value="standard" checked><span>Standard</span></label>
+          <label><input type="radio" name="level" id="lvl-demanding" value="demanding"><span>Demanding</span></label>
+        </div>
+        <p class="hint" id="lvlHint"></p>
+      </div>
+      <details class="more">
+        <summary>Camera options</summary>
+        <div class="group">
+          <div class="row" style="align-items:center"><label class="label" for="lensSel">Camera</label>
+            <select id="lensSel"><option value="">Automatic (main rear lens)</option></select></div>
+          <p class="hint" id="lensName"></p>
+          <p class="hint" id="camInfo"></p>
+        </div>
+      </details>
+    </section>
+
+    <section class="sect">
+      <h3>Sound and light</h3>
+      <div class="group">
+        <label class="switch" for="tones"><input type="checkbox" id="tones" checked><span class="label">Breath chimes</span></label>
+        <label class="switch" for="sound"><input type="checkbox" id="sound" checked><span class="label">Ambient sound</span></label>
+        <div class="row"><label class="label" for="vol">Volume</label><span class="value" id="volVal"></span></div>
+        <input type="range" id="vol" min="0" max="1" step="0.05" value="0.5">
+      </div>
+      <div class="group">
+        <div class="row"><label class="label" for="bright">Lamp brightness</label><span class="value" id="brightVal"></span></div>
+        <input type="range" id="bright" min="0.3" max="1" step="0.05" value="0.85">
+      </div>
+    </section>
+
+    <details class="more about">
+      <summary>How this works</summary>
+      <p>Resonance breathing is slow, even breathing at about 4.5 to 7 breaths a minute, with the exhale a little longer than the inhale. Most people settle near 5.5 to 6.</p>
+      <p>With the camera on, the page watches your fingertip redden with each heartbeat and measures how much your heart rate rises and falls with each breath. The lamp turns blue as that wave grows steady. Video never leaves your phone. This is a relaxation aid, not a medical device.</p>
+    </details>
+  </div>
+</dialog>
 
 <script src="pulse.js"></script>
 <script>
@@ -808,7 +848,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     $('summary').hidden = false;
     renderSettings(); renderMode();
   }
-  $('testBtn').addEventListener('click', startTest);
+  const sheet = $('settings');
+  $('cogBtn').addEventListener('click', () => { if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', ''); });
+  $('closeSet').addEventListener('click', () => sheet.close ? sheet.close() : sheet.removeAttribute('open'));
+  sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });      // tap outside to close
+  $('testBtn').addEventListener('click', () => { if (sheet.open) sheet.close(); startTest(); });
 
   function finish(completed) {
     if (test) {                      // test stopped by hand: put the pace back
