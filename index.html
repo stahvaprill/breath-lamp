@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Breath lamp</title>
+<meta name="claude:search" content="A breathing pacer shaped like a glowing lamp in a dark room. The light swells as you breathe in and fades as you breathe out at a slow resonance pace, with ambient sound and a timed session. It can read your pulse from a fingertip over the phone camera, or run a simulated pulse, and turns from amber to blue as heart rate and breathing fall into step. Also called coherent breathing, paced breathing, HRV biofeedback or a breath pacer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600&family=Young+Serif&display=swap" rel="stylesheet">
@@ -160,8 +161,10 @@ h1 {
   display: flex; align-items: center; gap: 14px;
 }
 .pulse[hidden], .pad[hidden] { display: none; }
-.pulse canvas { width: 120px; height: 44px; flex: none; }
-.pulse-text { display: flex; flex-direction: column; min-width: 0; }
+.pulse canvas { width: 96px; height: 44px; flex: none; }
+.pulse-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pulse .btn { padding: 8px 12px; font-size: 13px; flex: none; }
+.pulse .btn[hidden] { display: none; }
 .pulse-text b { font-family: var(--font-display); font-weight: 400; font-size: 20px; font-variant-numeric: tabular-nums; }
 .pulse-text span { color: var(--ink-soft); font-size: 13px; }
 .pulse video { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
@@ -276,6 +279,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         <b id="hr">Pulse</b>
         <span id="pulseMsg" aria-live="polite">Begin, then rest a fingertip over the rear camera.</span>
       </div>
+      <button class="btn" id="simBtn" type="button" hidden>Simulate</button>
       <video id="cam" playsinline muted></video>
     </div>
   </main>
@@ -446,7 +450,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     const g = small.getContext('2d', { willReadFrequently: true });
     let stream = null, starting = false, torch = false;
     let proc = null, fingerSince = null, dts = [], lastT = null, useGreen = false, offset = null;
-    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '' };
+    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false };
+    let simWanted = false;
 
     function resetTrack() { proc = null; fingerSince = null; dts = []; c.hr = null; c.resonance = null; c.wave = []; }
 
@@ -496,7 +501,25 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       else requestAnimationFrame(t => onFrame(t, null));
     }
 
+    // A made-up pulse for trying the app where no camera is available. Clearly labelled on screen.
+    function simLoop() {
+      if (!c.sim) return;
+      const t = performance.now() / 1000;
+      if (simBeat.start === 0) simBeat.start = t;
+      while (t > simBeat.start + simBeat.len) {
+        simBeat.start += simBeat.len;
+        simBeat.len = 60 / (64 + 5 * Math.sin(2 * Math.PI * (phase - 0.15)));   // heart speeds up on the in-breath
+      }
+      const ph = (t - simBeat.start) / simBeat.len;
+      const pulse = Math.exp(-((ph - .25) ** 2) / .012) + .35 * Math.exp(-((ph - .55) ** 2) / .02);
+      sample(t, 200 - 2 * pulse, 40, 20);
+      requestAnimationFrame(simLoop);
+    }
+    const simBeat = { start: 0, len: 0.9 };
+    function startSim() { simWanted = true; if (c.sim || stream) return; c.sim = true; c.error = ''; resetTrack(); lastT = null; simBeat.start = 0; requestAnimationFrame(simLoop); }
+
     async function start() {
+      if (simWanted) { startSim(); return; }
       if (stream || starting || !CAM_OK) return;
       starting = true; c.error = ''; c.state = 'starting';
       try {
@@ -515,7 +538,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         schedule();
       } catch (e) {
         c.state = 'error';
-        c.error = e && e.name === 'NotAllowedError' ? 'Camera access was refused. Allow it in Safari settings for this site, then begin again.'
+        c.error = e && e.name === 'NotAllowedError' ? 'Camera blocked here. It works in Safari.'
                 : location.protocol !== 'https:' && location.hostname !== 'localhost' ? 'The camera only works on a secure (https) page.'
                 : 'Could not open the camera.';
       }
@@ -523,11 +546,13 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     }
     function stop() {
       if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
+      c.sim = false;
       resetTrack(); if (c.state !== 'error') c.state = 'off';
     }
-    return Object.assign(c, { start, stop });
+    return Object.assign(c, { start, stop, startSim });
   })();
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'running') { mode = 'paused'; renderMode(); } });
+  $('simBtn').addEventListener('click', () => { cam.startSim(); });
   el.camOn.addEventListener('change', () => { S.camera = el.camOn.checked; renderSettings(); save(); renderMode(); });
 
   el.bpm.addEventListener('input', () => { S.bpm = +el.bpm.value; renderSettings(); save(); });
@@ -681,8 +706,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         nofinger: cam.torch ? 'Cover the rear camera and flash with a fingertip.' : 'Cover the rear camera with a fingertip. The flash did not come on, so use a bright light behind your finger.',
         settling: 'Finding your pulse. Keep still, light pressure.',
         reading: cam.resonance ? 'Pulse steady.' : 'Pulse steady. Measuring over the next few breaths.' }[cam.state] || '';
-      const hrText = (cam.state === 'reading' && cam.hr ? Math.round(cam.hr) + ' bpm' : 'Pulse');
-      if (msg !== lastMsg) pulseMsg.textContent = lastMsg = msg;
+      const hrText = (cam.state === 'reading' && cam.hr ? Math.round(cam.hr) + ' bpm' : 'Pulse') + (cam.sim ? ' (simulated)' : '');
+      const showSim = cam.state === 'error' && mode === 'running';
+      if ($('simBtn').hidden === showSim) $('simBtn').hidden = !showSim;
+      const msg2 = cam.sim ? 'Simulated pulse, not yours.' : msg;
+      if (msg2 !== lastMsg) pulseMsg.textContent = lastMsg = msg2;
       if (hrText !== lastHr) hrEl.textContent = lastHr = hrText;
       drawWave(c);
     }
