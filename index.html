@@ -296,6 +296,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     <div class="summary" id="summary" hidden>
       <h2>Session complete</h2>
       <p id="summaryText"></p>
+      <button class="btn small" id="resumeBtn" type="button" style="margin-top:10px" hidden>Resume</button>
     </div>
 
     <div class="group">
@@ -319,12 +320,15 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       <div class="row">
         <label class="switch" for="camOn"><input type="checkbox" id="camOn" checked><span class="label">Read pulse with camera</span></label>
       </div>
+      <div class="row">
+        <label class="switch" for="flashOn"><input type="checkbox" id="flashOn" checked><span class="label">Use the flash</span></label>
+        <span class="value" id="flashVal"></span>
+      </div>
       <p class="hint">Hold the phone and cover the rear camera with a fingertip, lightly and still. If the flash does not come on by itself, try the flashlight from Control Center, or hold your finger up to a bright lamp or window.</p>
       <div class="row" style="align-items:center"><label class="label" for="lensSel">Camera</label>
         <select id="lensSel"><option value="">Automatic (main rear lens)</option></select></div>
       <p class="hint" id="lensName"></p>
       <p class="hint" id="camInfo"></p>
-      <label class="switch" for="flashOn"><input type="checkbox" id="flashOn" checked><span class="label">Flash</span></label>
       <p class="hint">The small preview in the pulse strip shows what the camera sees, so you can tell which lens to cover. If your finger gets warm, cover only the lens and let the flash shine beside your fingertip, or turn the flash off and face a bright light.</p>
     </div>
 
@@ -399,6 +403,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   let elapsed = 0;              // seconds of session
   let breaths = 0;
   let held = false, tracking = false;
+  let pauseReason = '', lastSaved = 0;
+  const SKEY = 'resonance-lamp.session.v1';
   let sync = 0.5, trackedTime = 0, syncedTime = 0, camMix = 0;
   let presses = [];             // timestamps of recent inhale starts
   let last = performance.now();
@@ -456,7 +462,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     $('volVal').textContent = S.sound ? Math.round(S.vol * 100) + '%' : 'Off';
     el.vol.disabled = !S.sound;
     el.camOn.checked = S.camera; el.camOn.disabled = !CAM_OK;
-    $('flashOn').checked = S.flash;
+    $('flashOn').checked = S.flash; $('flashOn').disabled = !S.camera;
+    $('flashVal').textContent = !S.camera ? '' : S.flash ? 'On while reading' : 'Stays off';
     const lr = $('lvl-' + S.level); if (lr) lr.checked = true;
     $('levelGroup').hidden = !S.camera;
     const L = LEVELS[S.level];
@@ -497,7 +504,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     const g = small.getContext('2d', { willReadFrequently: true });
     let stream = null, starting = false, torch = false;
     let proc = null, fingerSince = null, dts = [], lastT = null, useGreen = false, offset = null;
-    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false, lensLabel: '', lenses: [], fps: 0, locked: [] };
+    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false, lensLabel: '', lenses: [], fps: 0, locked: [], drops: 0 };
     let track = null, locking = false, want = {};
     let simWanted = false;
 
@@ -622,6 +629,12 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         await video.play().catch(() => {});
         track = st.getVideoTracks()[0];
         c.lensLabel = track.label || '';
+        const mine = st;
+        track.addEventListener('ended', () => {
+          if (stream !== mine) return;
+          c.drops++; stop();
+          if (c.drops <= 5 && mode === 'running' && S.camera) setTimeout(start, 800);
+        });
         // Ask for the fastest frame rate this lens offers (capped at 120): finer beat timing.
         try { const fr = track.getCapabilities && track.getCapabilities().frameRate; if (fr && fr.max > 30) want.frameRate = { ideal: Math.min(120, fr.max) }; } catch (e) {}
         await applyCam(false);
@@ -642,8 +655,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     }
     return Object.assign(c, { start, stop, startSim, setTorch, restart });
   })();
-  document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'running') { mode = 'paused'; renderMode(); } });
-  $('flashOn').addEventListener('change', () => { S.flash = $('flashOn').checked; save(); cam.setTorch(S.flash); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'running') { mode = 'paused'; pauseReason = 'hidden'; saveSession(); renderMode(); } });
+  $('flashOn').addEventListener('change', () => { S.flash = $('flashOn').checked; renderSettings(); save(); cam.setTorch(S.flash); });
   $('lensSel').addEventListener('change', () => {
     const sel = $('lensSel');
     S.lens = sel.value; S.lensLabel = S.lens ? sel.options[sel.selectedIndex].dataset.label : '';
@@ -659,14 +672,37 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   document.querySelectorAll('input[name=level]').forEach(r => r.addEventListener('change', () => { S.level = r.value; renderSettings(); save(); }));
   document.querySelectorAll('input[name=mins]').forEach(r => r.addEventListener('change', () => { S.mins = +r.value; save(); }));
 
+  // Progress is saved every few seconds so a reload or a closed tab does not lose the session.
+  function saveSession() {
+    try { localStorage.setItem(SKEY, JSON.stringify({ elapsed, breaths, mins: S.mins, trackedTime, syncedTime, at: Date.now() })); } catch (e) {}
+  }
+  function clearSession() { try { localStorage.removeItem(SKEY); } catch (e) {} }
+  function offerResume() {
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) {}
+    if (!v || !(v.elapsed > 20) || Date.now() - v.at > 6 * 3600e3 || v.elapsed >= v.mins * 60) { clearSession(); return; }
+    $('summary').querySelector('h2').textContent = 'Session interrupted';
+    $('summaryText').textContent = 'Your last session stopped at ' + fmt(v.elapsed) + ' of ' + v.mins + ' minutes because the page was closed or reloaded.';
+    const b = $('resumeBtn'); b.textContent = 'Resume from ' + fmt(v.elapsed); b.hidden = false;
+    b.onclick = () => {
+      initAudio(); begin();
+      if ([3, 5, 10, 20].includes(v.mins)) { S.mins = v.mins; save(); renderSettings(); }
+      elapsed = v.elapsed; breaths = v.breaths || 0; trackedTime = v.trackedTime || 0; syncedTime = v.syncedTime || 0;
+      renderMode();
+    };
+    $('summary').hidden = false;
+  }
+
   function begin() {
     phase = 0; elapsed = 0; breaths = 0;
     tracking = false; sync = 0.5; trackedTime = 0; syncedTime = 0; presses = []; camMix = 0;
-    $('summary').hidden = true;
+    $('summary').hidden = true; $('resumeBtn').hidden = true;
+    pauseReason = ''; clearSession();
     mode = 'running';
   }
   function finish(completed) {
     mode = completed ? 'done' : 'idle';
+    clearSession(); $('resumeBtn').hidden = true;
     if (completed || elapsed > 20) {
       let t = breaths + (breaths === 1 ? ' breath' : ' breaths') + ' in ' + fmt(elapsed) + ' at ' + S.bpm.toFixed(1) + ' a minute.';
       if (trackedTime > 15) t += (S.camera ? ' Your heart and breath were in step for ' : ' Your breath was in sync with the light for ') + Math.round(100 * syncedTime / trackedTime) + '% of the time you tracked it.';
@@ -679,8 +715,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   }
   el.go.addEventListener('click', () => {
     initAudio();
-    if (mode === 'running') mode = 'paused';
-    else if (mode === 'paused') mode = 'running';
+    if (mode === 'running') { mode = 'paused'; pauseReason = ''; }
+    else if (mode === 'paused') { mode = 'running'; pauseReason = ''; }
     else begin();
     renderMode();
   });
@@ -710,7 +746,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const cueWord = $('cueWord'), cueSub = $('cueSub'), clock = $('clock'), needle = $('needle'), syncVal = $('syncVal'), paceHint = $('paceHint');
   const HINT = paceHint.textContent;
   const pulseMsg = $('pulseMsg'), hrEl = $('hr'), wave = $('wave'), wctx = wave.getContext('2d');
-  let lastMsg = '', lastHr = '', lastLens = null, lastInfo = '';
+  let lastMsg = '', lastHr = '', lastLens = null, lastInfo = '', lastInfo2 = '';
   function drawWave(rgb) {
     const W = wave.width, H = wave.height, pts = cam.wave;
     wctx.clearRect(0, 0, W, H);
@@ -737,6 +773,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       if (phase >= 1) { phase -= 1; wrapped = true; }
       if (mode === 'running') {
         elapsed += dt;
+        if (elapsed - lastSaved > 3 || elapsed < lastSaved) { lastSaved = elapsed; saveSession(); }
         if (wrapped) breaths++;
         const inhaling = phase < INHALE;
         if (S.camera) {
@@ -772,7 +809,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     // words
     let word, sub;
     if (mode === 'done') { word = 'Well done'; sub = 'Breathe normally for a moment before you get up.'; }
-    else if (mode === 'paused') { word = 'Paused'; sub = 'Resume when you are ready.'; }
+    else if (mode === 'paused') { word = 'Paused'; sub = pauseReason === 'hidden' ? 'Paused because the screen locked or Safari went to the background. Tap Resume.' : 'Resume when you are ready.'; }
     else {
       const inhaling = phase < INHALE;
       word = inhaling ? 'Breathe in' : 'Breathe out';
@@ -813,7 +850,9 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       drawWave(c);
       const ln = cam.lensLabel ? 'In use: ' + cam.lensLabel.slice(0, 40) : (S.cams && S.cams.length ? '' : 'The list of cameras fills in after you begin a session and allow the camera.');
       const info = cam.fps ? Math.round(cam.fps) + ' frames a second. ' + (cam.locked.length ? 'Locked: ' + cam.locked.join(', ') + '.' : 'Safari is keeping exposure automatic; the pulse filter removes its slow drift.') : '';
-      if (info !== lastInfo) $('camInfo').textContent = lastInfo = info;
+      const info2 = info + (cam.drops ? ' The phone stopped the camera ' + cam.drops + (cam.drops === 1 ? ' time' : ' times') + ' this visit; it may be running hot.' : '');
+      if (info2 !== lastInfo2) { lastInfo2 = info2; lastInfo = null; }
+      if (info !== lastInfo) { lastInfo = info; $('camInfo').textContent = info2; }
       if (ln !== lastLens) $('lensName').textContent = lastLens = ln;
     }
     if (hint !== lastHint) paceHint.textContent = lastHint = hint;
@@ -823,6 +862,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 
   if (!Array.isArray(S.cams)) S.cams = [];
   renderCams();
+  offerResume();
   renderSettings();
   renderMode();
   requestAnimationFrame(frame);
