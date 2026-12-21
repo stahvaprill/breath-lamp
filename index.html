@@ -387,6 +387,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
           <label><input type="radio" name="level" id="lvl-demanding" value="demanding"><span>Demanding</span></label>
         </div>
         <p class="hint" id="lvlHint"></p>
+        <button class="btn small" id="clearPersonal" type="button" style="align-self:flex-start" hidden>Use standard targets</button>
       </div>
       <details class="more">
         <summary>Camera options</summary>
@@ -432,7 +433,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const AMBER = [255, 168, 72], BLUE = [96, 164, 255];
 
   // ---------- settings ----------
-  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, tones: true, vol: 0.5, camera: true, flash: true, auto: false, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard' };
+  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, tones: true, vol: 0.5, camera: true, flash: true, auto: false, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard', bestSwing: 0 };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
   S.bpm = Math.min(7, Math.max(4.5, +S.bpm || 5.5));
   if (![3, 5, 10, 20].includes(+S.mins)) S.mins = 3;
@@ -445,7 +446,16 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   };
   if (!LEVELS[S.level]) S.level = 'standard';
   const ramp = (x, r) => Math.min(1, Math.max(0, (x - r[0]) / (r[1] - r[0])));
-  const scoreOf = r => { const L = LEVELS[S.level]; return ramp(r.swing, L.swing) * ramp(r.coherence, L.steady); };
+  // After a Find my pace test, the swing target becomes a share of your own best swing
+  // instead of a fixed number: 60%, 80% or 100% of it, with amber below 40% of the target.
+  const SHARE = { gentle: 0.6, standard: 0.8, demanding: 1 };
+  const swingRange = () => {
+    if (!(S.bestSwing > 0)) return LEVELS[S.level].swing;
+    const target = Math.max(2, S.bestSwing * SHARE[S.level]);
+    return [target * 0.4, target];
+  };
+  const nice = x => (x < 10 ? x.toFixed(1).replace(/\.0$/, '') : String(Math.round(x)));
+  const scoreOf = r => ramp(r.swing, swingRange()) * ramp(r.coherence, LEVELS[S.level].steady);
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(test ? Object.assign({}, S, { bpm: test.prev }) : S)); } catch (e) {} };
   const CAM_OK = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   if (!CAM_OK) S.camera = false;
@@ -575,7 +585,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     const lr = $('lvl-' + S.level); if (lr) lr.checked = true;
     $('levelGroup').hidden = !S.camera;
     const L = LEVELS[S.level];
-    $('lvlHint').textContent = 'Full blue needs your heart rate to swing ' + L.swing[1] + ' beats a minute with each breath, at ' + Math.round(L.steady[1] * 100) + '% steadiness, held for several seconds.';
+    $('lvlHint').textContent = (S.bestSwing > 0
+        ? 'Set from your pace test (best swing ' + nice(S.bestSwing) + ' beats a minute). Full blue needs ' + Math.round(SHARE[S.level] * 100) + '% of that: ' + nice(swingRange()[1]) + ' beats a minute'
+        : 'Full blue needs your heart rate to swing ' + nice(swingRange()[1]) + ' beats a minute with each breath')
+      + ', at ' + Math.round(L.steady[1] * 100) + '% steadiness.' + (S.bestSwing > 0 ? '' : ' Run Find my pace to set this from your own heart.');
+    $('clearPersonal').hidden = !(S.bestSwing > 0);
     $('pulse').hidden = !S.camera; el.pad.hidden = S.camera;
     $('syncLabel').textContent = S.camera ? 'Heart and breath in step' : 'Your sync with the light';
   }
@@ -831,10 +845,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     const res = test.results, valid = res.filter(r => r.t >= MIN_VALID);
     const best = valid.length >= 2 ? valid.reduce((a, b) => (b.score > a.score ? b : a)) : null;
     S.bpm = best ? best.bpm : test.prev;
+    if (best && best.swing > 0) S.bestSwing = Math.round(best.swing * 10) / 10;
     test = null; mode = 'done'; save();
     $('summary').querySelector('h2').textContent = best ? 'Your pace: ' + best.bpm.toFixed(1) + ' breaths a minute' : 'Could not find your pace';
     $('summaryText').textContent = best
-      ? 'Your heart rate followed your breathing most strongly at this pace, so the lamp is now set to it. Repeat the test another day to confirm.'
+      ? 'Your heart rate followed your breathing most strongly at this pace, so the lamp is now set to it. The blue targets are now based on your swing of ' + nice(best.swing) + ' beats a minute.'
       : 'There was not enough steady pulse signal at two or more paces. Check the waveform is regular before starting, keep your finger still, and try again. Your pace is unchanged.';
     const tb = document.createElement('table');
     tb.innerHTML = '<tr><th>Pace</th><th>Heart rate swing</th><th>Steadiness</th></tr>';
@@ -848,6 +863,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     $('summary').hidden = false;
     renderSettings(); renderMode();
   }
+  $('clearPersonal').addEventListener('click', () => { S.bestSwing = 0; renderSettings(); save(); });
   const sheet = $('settings');
   $('cogBtn').addEventListener('click', () => { if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', ''); });
   $('closeSet').addEventListener('click', () => sheet.close ? sheet.close() : sheet.removeAttribute('open'));
@@ -1004,7 +1020,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       if (span > 3 && span < 30) hint = 'You are breathing at about ' + (60 / span).toFixed(1) + ' a minute. The light is at ' + S.bpm.toFixed(1) + '.';
     }
     if (S.camera) {
-      hint = camLive ? 'Swing: ' + cam.resonance.swing.toFixed(0) + ' of ' + LEVELS[S.level].swing[1] + ' beats a minute. Steadiness: ' + Math.round(cam.resonance.coherence * 100) + '% of ' + Math.round(LEVELS[S.level].steady[1] * 100) + '%.'
+      hint = camLive ? 'Swing: ' + cam.resonance.swing.toFixed(0) + ' of ' + nice(swingRange()[1]) + ' beats a minute. Steadiness: ' + Math.round(cam.resonance.coherence * 100) + '% of ' + Math.round(LEVELS[S.level].steady[1] * 100) + '%.'
            : 'Once your pulse has been steady for a few breaths, the lamp turns blue as your heart rate rises and falls in step with your breathing.';
       const msg = { off: 'Begin, then rest a fingertip over the rear camera.', starting: 'Opening the camera.', error: cam.error,
         dark: 'Too dark. Turn on the flashlight or face your finger toward a bright light.',
