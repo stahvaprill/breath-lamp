@@ -233,6 +233,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .summary[hidden], .group[hidden] { display: none; }
 .summary h2 { font-family: var(--font-display); font-weight: 400; font-size: 18px; margin: 0 0 4px; }
 .summary p { margin: 0; color: var(--ink-soft); }
+.summary table { width: 100%; border-collapse: collapse; margin-top: 10px; font-variant-numeric: tabular-nums; font-size: 14px; }
+.summary th { text-align: left; font-weight: 500; color: var(--ink-soft); padding: 4px 0; border-bottom: 1px solid var(--line); }
+.summary td { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.summary tr.best td { color: rgb(var(--blue)); font-weight: 600; }
+.btn:disabled { opacity: .45; cursor: default; }
 
 .about { margin-top: auto; border-top: 1px solid var(--line); padding-top: 16px; }
 .about p { margin: 0 0 8px; color: var(--ink-soft); font-size: 13px; max-width: 60ch; }
@@ -296,6 +301,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     <div class="summary" id="summary" hidden>
       <h2>Session complete</h2>
       <p id="summaryText"></p>
+      <div id="summaryExtra"></div>
       <button class="btn small" id="resumeBtn" type="button" style="margin-top:10px" hidden>Resume</button>
     </div>
 
@@ -336,6 +342,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       <div class="row"><label class="label" for="bpm">Pace</label><span class="value" id="bpmVal"></span></div>
       <input type="range" id="bpm" min="4.5" max="7" step="0.1" value="5.5">
       <p class="hint" id="splitVal"></p>
+      <div class="row" style="align-items:center"><button class="btn small" id="testBtn" type="button">Find my pace</button></div>
+      <p class="hint">A 10-minute test with a fingertip on the camera: two minutes at each of five paces. It then sets the pace your heart responds to most.</p>
     </div>
 
     <div class="group">
@@ -393,7 +401,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   if (!LEVELS[S.level]) S.level = 'standard';
   const ramp = (x, r) => Math.min(1, Math.max(0, (x - r[0]) / (r[1] - r[0])));
   const scoreOf = r => { const L = LEVELS[S.level]; return ramp(r.swing, L.swing) * ramp(r.coherence, L.steady); };
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(test ? Object.assign({}, S, { bpm: test.prev }) : S)); } catch (e) {} };
   const CAM_OK = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   if (!CAM_OK) S.camera = false;
 
@@ -404,6 +412,12 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   let breaths = 0;
   let held = false, tracking = false;
   let pauseReason = '', lastSaved = 0, cueState = null;
+  // Find my pace: a run of fixed paces, scoring how strongly the heart follows each one.
+  let test = null;
+  const FAST = /[?&]fast\b/.test(location.search);            // short stages, for checking the flow
+  const STAGE = FAST ? 48 : 120, SETTLE = FAST ? 32 : 40, MIN_VALID = FAST ? 8 : 40;
+  const TEST_PACES = [6.5, 6.0, 5.5, 5.0, 4.5];
+  const newAcc = () => ({ t: 0, swing: 0, coh: 0, score: 0 });
   const SKEY = 'resonance-lamp.session.v1';
   let sync = 0.5, trackedTime = 0, syncedTime = 0, camMix = 0;
   let presses = [];             // timestamps of recent inhale starts
@@ -486,6 +500,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     $('brightVal').textContent = Math.round(S.bright * 100) + '%';
     $('volVal').textContent = (S.sound || S.tones) ? Math.round(S.vol * 100) + '%' : 'Off';
     el.vol.disabled = !(S.sound || S.tones);
+    el.bpm.disabled = !!test;
     el.camOn.checked = S.camera; el.camOn.disabled = !CAM_OK;
     $('flashOn').checked = S.flash; $('flashOn').disabled = !S.camera;
     $('flashVal').textContent = !S.camera ? '' : S.flash ? 'On while reading' : 'Stays off';
@@ -499,6 +514,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   function renderMode() {
     el.go.textContent = { idle: 'Begin session', running: 'Pause', paused: 'Resume', done: 'Begin again' }[mode];
     el.end.hidden = !(mode === 'running' || mode === 'paused');
+    $('testBtn').disabled = mode === 'running' || mode === 'paused' || !CAM_OK;
     setMaster();
     if (mode === 'running' && S.camera) cam.start(); else cam.stop();
     if (mode === 'running') wake(); else unwake();
@@ -590,7 +606,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       if (simBeat.start === 0) simBeat.start = t;
       while (t > simBeat.start + simBeat.len) {
         simBeat.start += simBeat.len;
-        simBeat.len = 60 / (64 + 5 * Math.sin(2 * Math.PI * (phase - 0.15)));   // heart speeds up on the in-breath
+        simBeat.len = 60 / (64 + (1.5 + 5 * Math.exp(-(((S.bpm - 5.5) / 0.7) ** 2))) * Math.sin(2 * Math.PI * (phase - 0.15)));   // heart speeds up on the in-breath
       }
       const ph = (t - simBeat.start) / simBeat.len;
       const pulse = Math.exp(-((ph - .25) ** 2) / .012) + .35 * Math.exp(-((ph - .55) ** 2) / .02);
@@ -700,6 +716,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 
   // Progress is saved every few seconds so a reload or a closed tab does not lose the session.
   function saveSession() {
+    if (test) return;
     try { localStorage.setItem(SKEY, JSON.stringify({ elapsed, breaths, mins: S.mins, trackedTime, syncedTime, at: Date.now() })); } catch (e) {}
   }
   function clearSession() { try { localStorage.removeItem(SKEY); } catch (e) {} }
@@ -722,11 +739,52 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   function begin() {
     phase = 0; elapsed = 0; breaths = 0;
     tracking = false; sync = 0.5; trackedTime = 0; syncedTime = 0; presses = []; camMix = 0;
-    $('summary').hidden = true; $('resumeBtn').hidden = true;
+    $('summary').hidden = true; $('resumeBtn').hidden = true; $('summaryExtra').textContent = '';
+    if (test) { S.bpm = test.prev; test = null; }
     pauseReason = ''; clearSession(); cueState = null;
     mode = 'running';
   }
+  function startTest() {
+    initAudio();
+    if (!S.camera) { S.camera = true; }
+    begin();
+    test = { idx: 0, results: [], prev: S.bpm, acc: newAcc() };
+    S.bpm = TEST_PACES[0];
+    renderSettings(); renderMode();
+  }
+  function closeStage() {
+    const a = test.acc;
+    test.results.push({ bpm: TEST_PACES[test.idx], t: a.t, swing: a.t ? a.swing / a.t : 0, coh: a.t ? a.coh / a.t : 0, score: a.t ? a.score / a.t : 0 });
+    test.idx++; test.acc = newAcc();
+  }
+  function finishTest() {
+    const res = test.results, valid = res.filter(r => r.t >= MIN_VALID);
+    const best = valid.length >= 2 ? valid.reduce((a, b) => (b.score > a.score ? b : a)) : null;
+    S.bpm = best ? best.bpm : test.prev;
+    test = null; mode = 'done'; save();
+    $('summary').querySelector('h2').textContent = best ? 'Your pace: ' + best.bpm.toFixed(1) + ' breaths a minute' : 'Could not find your pace';
+    $('summaryText').textContent = best
+      ? 'Your heart rate followed your breathing most strongly at this pace, so the lamp is now set to it. Repeat the test another day to confirm.'
+      : 'There was not enough steady pulse signal at two or more paces. Check the waveform is regular before starting, keep your finger still, and try again. Your pace is unchanged.';
+    const tb = document.createElement('table');
+    tb.innerHTML = '<tr><th>Pace</th><th>Heart rate swing</th><th>Steadiness</th></tr>';
+    res.forEach(r => {
+      const tr = document.createElement('tr'), ok = r.t >= MIN_VALID;
+      if (r === best) tr.className = 'best';
+      [r.bpm.toFixed(1), ok ? r.swing.toFixed(1) + ' bpm' : 'No reading', ok ? Math.round(r.coh * 100) + '%' : ''].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+      tb.appendChild(tr);
+    });
+    $('summaryExtra').textContent = ''; $('summaryExtra').appendChild(tb);
+    $('summary').hidden = false;
+    renderSettings(); renderMode();
+  }
+  $('testBtn').addEventListener('click', startTest);
+
   function finish(completed) {
+    if (test) {                      // test stopped by hand: put the pace back
+      S.bpm = test.prev; test = null; mode = 'idle'; tracking = false;
+      renderSettings(); renderMode(); return;
+    }
     mode = completed ? 'done' : 'idle';
     clearSession(); $('resumeBtn').hidden = true;
     if (completed || elapsed > 20) {
@@ -791,7 +849,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const T = 60 / S.bpm;
-    const total = S.mins * 60;
+    const total = test ? TEST_PACES.length * STAGE : S.mins * 60;
 
     if (mode !== 'paused' && mode !== 'done') {
       phase += dt / T;
@@ -813,7 +871,17 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
           trackedTime += dt;
           if (sync >= 0.8) syncedTime += dt;
         }
-        if (elapsed >= total && wrapped) { phase = 0; finish(true); }
+        if (test) {
+          const st = elapsed - test.idx * STAGE, r = cam.resonance;
+          if (cam.state === 'reading' && r && st > SETTLE) {
+            const a = test.acc; a.t += dt; a.swing += r.swing * dt; a.coh += r.coherence * dt; a.score += r.swing * r.coherence * dt;
+          }
+          if (wrapped && st >= STAGE) {
+            closeStage();
+            if (test.idx >= TEST_PACES.length) { phase = 0; finishTest(); }
+            else { S.bpm = TEST_PACES[test.idx]; renderSettings(); }
+          }
+        } else if (elapsed >= total && wrapped) { phase = 0; finish(true); }
       }
     }
 
@@ -848,7 +916,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 
     const ck = mode === 'idle' ? '<b>' + fmt(total) + '</b> session'
              : mode === 'done' ? '<b>' + fmt(elapsed) + '</b> done'
-             : '<b>' + fmt(total - elapsed) + '</b> left';
+             : (test ? 'Pace ' + (test.idx + 1) + ' of ' + TEST_PACES.length + ' · ' : '') + '<b>' + fmt(total - elapsed) + '</b> left';
     if (ck !== lastClock) clock.innerHTML = lastClock = ck;
 
     // sync meter
