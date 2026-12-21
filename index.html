@@ -342,6 +342,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       <div class="row"><label class="label" for="bpm">Pace</label><span class="value" id="bpmVal"></span></div>
       <input type="range" id="bpm" min="4.5" max="7" step="0.1" value="5.5">
       <p class="hint" id="splitVal"></p>
+      <div class="row">
+        <label class="switch" for="autoOn"><input type="checkbox" id="autoOn"><span class="label">Adjust pace automatically</span></label>
+        <span class="value" id="autoVal"></span>
+      </div>
+      <p class="hint">During a session, nudges the pace by 0.1 about every 80 seconds toward whichever gives the bigger, steadier heart rate swing. It stays within 0.5 of the pace you started at and needs the camera.</p>
       <div class="row" style="align-items:center"><button class="btn small" id="testBtn" type="button">Find my pace</button></div>
       <p class="hint">A 10-minute test with a fingertip on the camera: two minutes at each of five paces. It then sets the pace your heart responds to most.</p>
     </div>
@@ -387,7 +392,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const AMBER = [255, 168, 72], BLUE = [96, 164, 255];
 
   // ---------- settings ----------
-  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, tones: true, vol: 0.5, camera: true, flash: true, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard' };
+  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, tones: true, vol: 0.5, camera: true, flash: true, auto: false, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard' };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
   S.bpm = Math.min(7, Math.max(4.5, +S.bpm || 5.5));
   if (![3, 5, 10, 20].includes(+S.mins)) S.mins = 3;
@@ -418,6 +423,27 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const STAGE = FAST ? 48 : 120, SETTLE = FAST ? 32 : 40, MIN_VALID = FAST ? 8 : 40;
   const TEST_PACES = [6.5, 6.0, 5.5, 5.0, 4.5];
   const newAcc = () => ({ t: 0, swing: 0, coh: 0, score: 0 });
+  // Automatic pace: a slow hill climb. Measure one pace, step 0.1, keep going if the heart's
+  // response improved, turn round if it did not.
+  let auto = null;
+  const A_EPOCH = FAST ? 40 : 80, A_SETTLE = FAST ? 26 : 40, A_MIN = FAST ? 6 : 20;
+  function autoStep(dt, wrapped) {
+    if (!auto) auto = { anchor: S.bpm, dir: -1, start: elapsed, t: 0, score: 0, last: null };
+    const st = elapsed - auto.start, r = cam.resonance;
+    if (cam.state === 'reading' && r && st > A_SETTLE) { auto.t += dt; auto.score += r.swing * r.coherence * dt; }
+    if (!(wrapped && st >= A_EPOCH)) return;
+    const sc = auto.t >= A_MIN ? auto.score / auto.t : null;
+    auto.start = elapsed; auto.t = 0; auto.score = 0;
+    if (sc === null) return;                                   // no usable reading: stay put
+    if (auto.last !== null && sc < auto.last * 1.03) auto.dir = -auto.dir;
+    auto.last = sc;
+    const lo = Math.max(4.5, auto.anchor - 0.5), hi = Math.min(7, auto.anchor + 0.5);
+    const stepTo = () => Math.round((S.bpm + 0.1 * auto.dir) * 10) / 10;
+    let next = stepTo();
+    if (next < lo - 1e-9 || next > hi + 1e-9) { auto.dir = -auto.dir; next = stepTo(); }
+    S.bpm = Math.min(hi, Math.max(lo, next));
+    renderSettings(); save();
+  }
   const SKEY = 'resonance-lamp.session.v1';
   let sync = 0.5, trackedTime = 0, syncedTime = 0, camMix = 0;
   let presses = [];             // timestamps of recent inhale starts
@@ -501,6 +527,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     $('volVal').textContent = (S.sound || S.tones) ? Math.round(S.vol * 100) + '%' : 'Off';
     el.vol.disabled = !(S.sound || S.tones);
     el.bpm.disabled = !!test;
+    $('autoOn').checked = S.auto && S.camera; $('autoOn').disabled = !S.camera;
+    $('autoVal').textContent = !(S.auto && S.camera) ? '' : auto && mode !== 'idle' ? 'Started at ' + auto.anchor.toFixed(1) : 'On';
     el.camOn.checked = S.camera; el.camOn.disabled = !CAM_OK;
     $('flashOn').checked = S.flash; $('flashOn').disabled = !S.camera;
     $('flashVal').textContent = !S.camera ? '' : S.flash ? 'On while reading' : 'Stays off';
@@ -706,7 +734,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   $('simBtn').addEventListener('click', () => { cam.startSim(); });
   el.camOn.addEventListener('change', () => { S.camera = el.camOn.checked; renderSettings(); save(); renderMode(); });
 
-  el.bpm.addEventListener('input', () => { S.bpm = +el.bpm.value; renderSettings(); save(); });
+  $('autoOn').addEventListener('change', () => { S.auto = $('autoOn').checked; auto = null; renderSettings(); save(); });
+  el.bpm.addEventListener('input', () => { auto = null; S.bpm = +el.bpm.value; renderSettings(); save(); });
   el.bright.addEventListener('input', () => { S.bright = +el.bright.value; renderSettings(); save(); });
   el.vol.addEventListener('input', () => { S.vol = +el.vol.value; renderSettings(); save(); setMaster(); });
   el.tones.addEventListener('change', () => { S.tones = el.tones.checked; renderSettings(); save(); });
@@ -741,6 +770,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     tracking = false; sync = 0.5; trackedTime = 0; syncedTime = 0; presses = []; camMix = 0;
     $('summary').hidden = true; $('resumeBtn').hidden = true; $('summaryExtra').textContent = '';
     if (test) { S.bpm = test.prev; test = null; }
+    auto = null;
     pauseReason = ''; clearSession(); cueState = null;
     mode = 'running';
   }
@@ -871,6 +901,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
           trackedTime += dt;
           if (sync >= 0.8) syncedTime += dt;
         }
+        if (!test && S.auto && S.camera) autoStep(dt, wrapped);
         if (test) {
           const st = elapsed - test.idx * STAGE, r = cam.resonance;
           if (cam.state === 'reading' && r && st > SETTLE) {
