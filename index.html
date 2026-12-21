@@ -457,7 +457,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     let stream = null, starting = false, torch = false;
     let proc = null, fingerSince = null, dts = [], lastT = null, useGreen = false, offset = null;
     const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false, lensLabel: '', lenses: [], fps: 0, locked: [] };
-    let track = null, locking = false;
+    let track = null, locking = false, want = {};
     let simWanted = false;
 
     function resetTrack() { if (locking) applyCam(false); c.fps = 0; proc = null; fingerSince = null; dts = []; c.hr = null; c.resonance = null; c.wave = []; }
@@ -538,8 +538,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         if (Array.isArray(caps[k]) && caps[k].includes(mode)) { adv[k] = mode; if (lock) got.push(name); }
       });
       let ok = true;
-      try { await track.applyConstraints({ advanced: [adv] }); }
-      catch (e) { ok = false; got.length = 0; try { await track.applyConstraints({ advanced: [{ torch: S.flash }] }); ok = true; } catch (e2) {} }
+      try { await track.applyConstraints(Object.assign({}, want, { advanced: [adv] })); }
+      catch (e) { ok = false; got.length = 0; try { await track.applyConstraints(Object.assign({}, want, { advanced: [{ torch: S.flash }] })); ok = true; } catch (e2) {} }
       c.locked = got;
       c.torch = ok && S.flash && !!(track && track.getSettings && track.getSettings().torch !== false);
     }
@@ -558,8 +558,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       if (stream || starting || !CAM_OK) return;
       starting = true; c.error = ''; c.state = 'starting';
       try {
-        const size = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } };
-        const open = v => navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign(v, size) });
+        want = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 60 } };
+        const open = v => navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign(v, want) });
         let st;
         if (S.lens) { try { st = await open({ deviceId: { exact: S.lens } }); } catch (e) { S.lens = ''; save(); } }
         if (!st) st = await open({ facingMode: { ideal: 'environment' } });
@@ -568,6 +568,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         await video.play().catch(() => {});
         track = st.getVideoTracks()[0];
         c.lensLabel = track.label || '';
+        // Ask for the fastest frame rate this lens offers (capped at 120): finer beat timing.
+        try { const fr = track.getCapabilities && track.getCapabilities().frameRate; if (fr && fr.max > 30) want.frameRate = { ideal: Math.min(120, fr.max) }; } catch (e) {}
         try {
           const all = await navigator.mediaDevices.enumerateDevices();
           c.lenses = all.filter(d => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label));
