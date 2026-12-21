@@ -354,11 +354,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     </div>
 
     <div class="group">
-      <div class="row">
-        <label class="switch" for="sound"><input type="checkbox" id="sound" checked><span class="label">Ambient sound</span></label>
-        <span class="value" id="volVal"></span>
-      </div>
-      <input type="range" id="vol" min="0" max="1" step="0.05" value="0.5" aria-label="Sound volume">
+      <label class="switch" for="tones"><input type="checkbox" id="tones" checked><span class="label">Breath tones</span></label>
+      <p class="hint">A rising tone when it is time to breathe in, a lower falling tone to breathe out.</p>
+      <label class="switch" for="sound"><input type="checkbox" id="sound" checked><span class="label">Ambient sound</span></label>
+      <div class="row"><label class="label" for="vol">Volume</label><span class="value" id="volVal"></span></div>
+      <input type="range" id="vol" min="0" max="1" step="0.05" value="0.5">
     </div>
 
     <div class="about">
@@ -379,7 +379,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const AMBER = [255, 168, 72], BLUE = [96, 164, 255];
 
   // ---------- settings ----------
-  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, vol: 0.5, camera: true, flash: true, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard' };
+  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, tones: true, vol: 0.5, camera: true, flash: true, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard' };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
   S.bpm = Math.min(7, Math.max(4.5, +S.bpm || 5.5));
   if (![3, 5, 10, 20].includes(+S.mins)) S.mins = 3;
@@ -403,7 +403,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   let elapsed = 0;              // seconds of session
   let breaths = 0;
   let held = false, tracking = false;
-  let pauseReason = '', lastSaved = 0;
+  let pauseReason = '', lastSaved = 0, cueState = null;
   const SKEY = 'resonance-lamp.session.v1';
   let sync = 0.5, trackedTime = 0, syncedTime = 0, camMix = 0;
   let presses = [];             // timestamps of recent inhale starts
@@ -419,15 +419,18 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   }
 
   // ---------- sound ----------
-  let ctx = null, master, droneGain, noiseGain, noiseFilter;
+  let ctx = null, master, ambient, droneGain, noiseGain, noiseFilter;
   function initAudio() {
     if (ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try {
+      // Lets the sound play even when the iPhone's silent switch is on (newer Safari only).
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
       ctx = new AC();
       master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
-      droneGain = ctx.createGain(); droneGain.gain.value = 0.5; droneGain.connect(master);
+      ambient = ctx.createGain(); ambient.gain.value = S.sound ? 1 : 0; ambient.connect(master);
+      droneGain = ctx.createGain(); droneGain.gain.value = 0.5; droneGain.connect(ambient);
       [[110, .09], [164.8, .05], [220.6, .035], [329.6, .012]].forEach(([f, g]) => {
         const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
         const og = ctx.createGain(); og.gain.value = g;
@@ -439,28 +442,46 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       const n = ctx.createBufferSource(); n.buffer = buf; n.loop = true;
       noiseFilter = ctx.createBiquadFilter(); noiseFilter.type = 'bandpass'; noiseFilter.frequency.value = 400; noiseFilter.Q.value = 0.6;
       noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
-      n.connect(noiseFilter).connect(noiseGain).connect(master); n.start();
+      n.connect(noiseFilter).connect(noiseGain).connect(ambient); n.start();
     } catch (e) { ctx = null; }
   }
   function setMaster() {
     if (!ctx) return;
-    const on = mode === 'running' && S.sound;
-    master.gain.setTargetAtTime(on ? S.vol : 0, ctx.currentTime, 0.4);
+    master.gain.setTargetAtTime(mode === 'running' ? S.vol : 0, ctx.currentTime, 0.4);
+    ambient.gain.setTargetAtTime(S.sound ? 1 : 0, ctx.currentTime, 0.3);
     if (mode === 'running') ctx.resume?.().catch(() => {});
+  }
+  // Breath cue: a soft rising tone for "in", a lower falling tone for "out".
+  function cue(inhale) {
+    if (!ctx || !S.tones || mode !== 'running') return;
+    const t = ctx.currentTime;
+    const [f0, f1] = inhale ? [330, 494] : [392, 262];
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.32, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    g.connect(master);
+    [[1, 1], [2, 0.18]].forEach(([mult, lvl]) => {
+      const o = ctx.createOscillator(), og = ctx.createGain();
+      o.type = 'sine'; og.gain.value = lvl;
+      o.frequency.setValueAtTime(f0 * mult, t);
+      o.frequency.exponentialRampToValueAtTime(f1 * mult, t + 0.7);
+      o.connect(og).connect(g); o.start(t); o.stop(t + 1.5);
+    });
   }
 
   // ---------- controls ----------
-  const el = { go: $('go'), end: $('end'), pad: $('pad'), camOn: $('camOn'), bpm: $('bpm'), bright: $('bright'), sound: $('sound'), vol: $('vol') };
+  const el = { go: $('go'), end: $('end'), pad: $('pad'), camOn: $('camOn'), bpm: $('bpm'), bright: $('bright'), sound: $('sound'), tones: $('tones'), vol: $('vol') };
 
   function renderSettings() {
-    el.bpm.value = S.bpm; el.bright.value = S.bright; el.sound.checked = S.sound; el.vol.value = S.vol;
+    el.bpm.value = S.bpm; el.bright.value = S.bright; el.sound.checked = S.sound; el.tones.checked = S.tones; el.vol.value = S.vol;
     const r = $('mins' + S.mins); if (r) r.checked = true;
     const T = 60 / S.bpm;
     $('bpmVal').textContent = S.bpm.toFixed(1) + ' breaths a minute';
     $('splitVal').textContent = (T * INHALE).toFixed(1) + ' s in, ' + (T * (1 - INHALE)).toFixed(1) + ' s out';
     $('brightVal').textContent = Math.round(S.bright * 100) + '%';
-    $('volVal').textContent = S.sound ? Math.round(S.vol * 100) + '%' : 'Off';
-    el.vol.disabled = !S.sound;
+    $('volVal').textContent = (S.sound || S.tones) ? Math.round(S.vol * 100) + '%' : 'Off';
+    el.vol.disabled = !(S.sound || S.tones);
     el.camOn.checked = S.camera; el.camOn.disabled = !CAM_OK;
     $('flashOn').checked = S.flash; $('flashOn').disabled = !S.camera;
     $('flashVal').textContent = !S.camera ? '' : S.flash ? 'On while reading' : 'Stays off';
@@ -668,6 +689,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   el.bpm.addEventListener('input', () => { S.bpm = +el.bpm.value; renderSettings(); save(); });
   el.bright.addEventListener('input', () => { S.bright = +el.bright.value; renderSettings(); save(); });
   el.vol.addEventListener('input', () => { S.vol = +el.vol.value; renderSettings(); save(); setMaster(); });
+  el.tones.addEventListener('change', () => { S.tones = el.tones.checked; renderSettings(); save(); });
   el.sound.addEventListener('change', () => { S.sound = el.sound.checked; renderSettings(); save(); setMaster(); });
   document.querySelectorAll('input[name=level]').forEach(r => r.addEventListener('change', () => { S.level = r.value; renderSettings(); save(); }));
   document.querySelectorAll('input[name=mins]').forEach(r => r.addEventListener('change', () => { S.mins = +r.value; save(); }));
@@ -697,7 +719,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     phase = 0; elapsed = 0; breaths = 0;
     tracking = false; sync = 0.5; trackedTime = 0; syncedTime = 0; presses = []; camMix = 0;
     $('summary').hidden = true; $('resumeBtn').hidden = true;
-    pauseReason = ''; clearSession();
+    pauseReason = ''; clearSession(); cueState = null;
     mode = 'running';
   }
   function finish(completed) {
@@ -776,6 +798,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         if (elapsed - lastSaved > 3 || elapsed < lastSaved) { lastSaved = elapsed; saveSession(); }
         if (wrapped) breaths++;
         const inhaling = phase < INHALE;
+        if (inhaling !== cueState) { cueState = inhaling; cue(inhaling); }
         if (S.camera) {
           const live = cam.state === 'reading' && cam.resonance;
           camMix += ((live ? scoreOf(cam.resonance) : 0) - camMix) * (1 - Math.exp(-dt / 6));
