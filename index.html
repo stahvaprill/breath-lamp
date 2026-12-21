@@ -161,13 +161,14 @@ h1 {
   display: flex; align-items: center; gap: 14px;
 }
 .pulse[hidden], .pad[hidden] { display: none; }
-.pulse canvas { width: 96px; height: 44px; flex: none; }
+.pulse canvas { width: 84px; height: 44px; flex: none; }
 .pulse-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .pulse .btn { padding: 8px 12px; font-size: 13px; flex: none; }
 .pulse .btn[hidden] { display: none; }
 .pulse-text b { font-family: var(--font-display); font-weight: 400; font-size: 20px; font-variant-numeric: tabular-nums; }
 .pulse-text span { color: var(--ink-soft); font-size: 13px; }
-.pulse video { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+.pulse video { order: -1; width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: #000; flex: none; }
+.btn.small { padding: 7px 12px; font-size: 13px; font-weight: 500; }
 
 /* ---------- panel ---------- */
 .panel {
@@ -307,6 +308,9 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         <label class="switch" for="camOn"><input type="checkbox" id="camOn" checked><span class="label">Read pulse with camera</span></label>
       </div>
       <p class="hint">Hold the phone and cover the rear camera with a fingertip, lightly and still. If the flash does not come on by itself, try the flashlight from Control Center, or hold your finger up to a bright lamp or window.</p>
+      <div class="row"><span class="value" id="lensName" style="text-align:left;min-width:0;overflow-wrap:anywhere">Lens: default</span><button class="btn small" style="flex:none" id="lensBtn" type="button">Switch lens</button></div>
+      <label class="switch" for="flashOn"><input type="checkbox" id="flashOn" checked><span class="label">Flash</span></label>
+      <p class="hint">The small preview in the pulse strip shows what the camera sees, so you can tell which lens to cover. If your finger gets warm, cover only the lens and let the flash shine beside your fingertip, or turn the flash off and face a bright light.</p>
     </div>
 
     <div class="group">
@@ -356,7 +360,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const AMBER = [255, 168, 72], BLUE = [96, 164, 255];
 
   // ---------- settings ----------
-  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, vol: 0.5, camera: true };
+  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, vol: 0.5, camera: true, flash: true, lens: '' };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
   S.bpm = Math.min(7, Math.max(4.5, +S.bpm || 5.5));
   if (![3, 5, 10, 20].includes(+S.mins)) S.mins = 3;
@@ -427,6 +431,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     $('volVal').textContent = S.sound ? Math.round(S.vol * 100) + '%' : 'Off';
     el.vol.disabled = !S.sound;
     el.camOn.checked = S.camera; el.camOn.disabled = !CAM_OK;
+    $('flashOn').checked = S.flash;
     $('pulse').hidden = !S.camera; el.pad.hidden = S.camera;
     $('syncLabel').textContent = S.camera ? 'Heart and breath in step' : 'Your sync with the light';
   }
@@ -450,7 +455,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     const g = small.getContext('2d', { willReadFrequently: true });
     let stream = null, starting = false, torch = false;
     let proc = null, fingerSince = null, dts = [], lastT = null, useGreen = false, offset = null;
-    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false };
+    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false, lensLabel: '', lenses: [] };
+    let track = null;
     let simWanted = false;
 
     function resetTrack() { proc = null; fingerSince = null; dts = []; c.hr = null; c.resonance = null; c.wave = []; }
@@ -518,22 +524,40 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     const simBeat = { start: 0, len: 0.9 };
     function startSim() { simWanted = true; if (c.sim || stream) return; c.sim = true; c.error = ''; resetTrack(); lastT = null; simBeat.start = 0; requestAnimationFrame(simLoop); }
 
+    async function setTorch(on) {
+      torch = false;
+      if (track) { try { await track.applyConstraints({ advanced: [{ torch: on }] }); torch = on && !!(track.getSettings && track.getSettings().torch !== false); } catch (e) {} }
+      c.torch = torch;
+    }
+    async function switchLens() {
+      if (!stream || c.lenses.length < 2) return false;
+      const cur = track && track.getSettings ? track.getSettings().deviceId : '';
+      const i = c.lenses.findIndex(d => d.deviceId === cur);
+      S.lens = c.lenses[(i + 1) % c.lenses.length].deviceId; save();
+      stop(); await start();
+      return true;
+    }
+
     async function start() {
       if (simWanted) { startSim(); return; }
       if (stream || starting || !CAM_OK) return;
       starting = true; c.error = ''; c.state = 'starting';
       try {
-        const st = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }
-        });
+        const size = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } };
+        const open = v => navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign(v, size) });
+        let st;
+        if (S.lens) { try { st = await open({ deviceId: { exact: S.lens } }); } catch (e) { S.lens = ''; save(); } }
+        if (!st) st = await open({ facingMode: { ideal: 'environment' } });
         if (!(mode === 'running' && S.camera)) { st.getTracks().forEach(t => t.stop()); starting = false; c.state = 'off'; return; }
         stream = st; video.srcObject = st;
         await video.play().catch(() => {});
-        const track = st.getVideoTracks()[0];
-        torch = false;
-        try { await track.applyConstraints({ advanced: [{ torch: true }] }); torch = !!(track.getSettings && track.getSettings().torch); } catch (e) {}
-        c.torch = torch;
+        track = st.getVideoTracks()[0];
+        c.lensLabel = track.label || '';
+        try {
+          const all = await navigator.mediaDevices.enumerateDevices();
+          c.lenses = all.filter(d => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label));
+        } catch (e) { c.lenses = []; }
+        await setTorch(S.flash);
         resetTrack(); lastT = null; offset = null; c.state = 'nofinger';
         schedule();
       } catch (e) {
@@ -545,13 +569,17 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       starting = false;
     }
     function stop() {
-      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; track = null; video.srcObject = null; }
       c.sim = false;
       resetTrack(); if (c.state !== 'error') c.state = 'off';
     }
-    return Object.assign(c, { start, stop, startSim });
+    return Object.assign(c, { start, stop, startSim, setTorch, switchLens });
   })();
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'running') { mode = 'paused'; renderMode(); } });
+  $('flashOn').addEventListener('change', () => { S.flash = $('flashOn').checked; save(); cam.setTorch(S.flash); });
+  $('lensBtn').addEventListener('click', async () => {
+    if (!(await cam.switchLens())) $('lensName').textContent = mode === 'running' ? 'Only one rear lens is offered here' : 'Begin a session first, then switch';
+  });
   $('simBtn').addEventListener('click', () => { cam.startSim(); });
   el.camOn.addEventListener('change', () => { S.camera = el.camOn.checked; renderSettings(); save(); renderMode(); });
 
@@ -612,7 +640,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const cueWord = $('cueWord'), cueSub = $('cueSub'), clock = $('clock'), needle = $('needle'), syncVal = $('syncVal'), paceHint = $('paceHint');
   const HINT = paceHint.textContent;
   const pulseMsg = $('pulseMsg'), hrEl = $('hr'), wave = $('wave'), wctx = wave.getContext('2d');
-  let lastMsg = '', lastHr = '';
+  let lastMsg = '', lastHr = '', lastLens = '';
   function drawWave(rgb) {
     const W = wave.width, H = wave.height, pts = cam.wave;
     wctx.clearRect(0, 0, W, H);
@@ -703,7 +731,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
            : 'Once your pulse has been steady for a few breaths, the lamp turns blue as your heart rate rises and falls in step with your breathing.';
       const msg = { off: 'Begin, then rest a fingertip over the rear camera.', starting: 'Opening the camera.', error: cam.error,
         dark: 'Too dark. Turn on the flashlight or face your finger toward a bright light.',
-        nofinger: cam.torch ? 'Cover the rear camera and flash with a fingertip.' : 'Cover the rear camera with a fingertip. The flash did not come on, so use a bright light behind your finger.',
+        nofinger: cam.torch ? 'Cover the lens shown in the preview with a fingertip.' : 'Cover the lens shown in the preview. The flash is off, so face your finger toward a bright light.',
         settling: 'Finding your pulse. Keep still, light pressure.',
         reading: cam.resonance ? 'Pulse steady.' : 'Pulse steady. Measuring over the next few breaths.' }[cam.state] || '';
       const hrText = (cam.state === 'reading' && cam.hr ? Math.round(cam.hr) + ' bpm' : 'Pulse') + (cam.sim ? ' (simulated)' : '');
@@ -713,6 +741,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       if (msg2 !== lastMsg) pulseMsg.textContent = lastMsg = msg2;
       if (hrText !== lastHr) hrEl.textContent = lastHr = hrText;
       drawWave(c);
+      const ln = cam.lensLabel ? 'Lens: ' + cam.lensLabel.slice(0, 40) : '';
+      if (ln && ln !== lastLens) $('lensName').textContent = lastLens = ln;
     }
     if (hint !== lastHint) paceHint.textContent = lastHint = hint;
 
