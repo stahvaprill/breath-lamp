@@ -309,6 +309,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       </div>
       <p class="hint">Hold the phone and cover the rear camera with a fingertip, lightly and still. If the flash does not come on by itself, try the flashlight from Control Center, or hold your finger up to a bright lamp or window.</p>
       <div class="row"><span class="value" id="lensName" style="text-align:left;min-width:0;overflow-wrap:anywhere">Lens: default</span><button class="btn small" style="flex:none" id="lensBtn" type="button">Switch lens</button></div>
+      <p class="hint" id="camInfo"></p>
       <label class="switch" for="flashOn"><input type="checkbox" id="flashOn" checked><span class="label">Flash</span></label>
       <p class="hint">The small preview in the pulse strip shows what the camera sees, so you can tell which lens to cover. If your finger gets warm, cover only the lens and let the flash shine beside your fingertip, or turn the flash off and face a bright light.</p>
     </div>
@@ -455,11 +456,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     const g = small.getContext('2d', { willReadFrequently: true });
     let stream = null, starting = false, torch = false;
     let proc = null, fingerSince = null, dts = [], lastT = null, useGreen = false, offset = null;
-    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false, lensLabel: '', lenses: [] };
-    let track = null;
+    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false, lensLabel: '', lenses: [], fps: 0, locked: [] };
+    let track = null, locking = false;
     let simWanted = false;
 
-    function resetTrack() { proc = null; fingerSince = null; dts = []; c.hr = null; c.resonance = null; c.wave = []; }
+    function resetTrack() { if (locking) applyCam(false); c.fps = 0; proc = null; fingerSince = null; dts = []; c.hr = null; c.resonance = null; c.wave = []; }
 
     function sample(t, r, gr, b) {
       const dt = lastT === null ? 0 : t - lastT; lastT = t;
@@ -473,6 +474,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         const fs = Math.min(120, Math.max(10, 1 / Pulse.median(dts)));
         useGreen = r > 250 && gr > 12;             // red is clipped, green still carries the pulse
         proc = new Pulse.PulseProcessor(fs);
+        c.fps = fs;
+        applyCam(true);            // freeze exposure, white balance and focus where the browser allows it
       }
       const beat = proc.add(useGreen ? gr : r, t);
       c.wave.push([t, proc.y]);
@@ -524,11 +527,23 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     const simBeat = { start: 0, len: 0.9 };
     function startSim() { simWanted = true; if (c.sim || stream) return; c.sim = true; c.error = ''; resetTrack(); lastT = null; simBeat.start = 0; requestAnimationFrame(simLoop); }
 
-    async function setTorch(on) {
-      torch = false;
-      if (track) { try { await track.applyConstraints({ advanced: [{ torch: on }] }); torch = on && !!(track.getSettings && track.getSettings().torch !== false); } catch (e) {} }
-      c.torch = torch;
+    // One call sets everything, because each applyConstraints replaces the previous set.
+    async function applyCam(lock) {
+      locking = lock;
+      if (!track) { c.locked = []; c.torch = false; return; }
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      const adv = { torch: S.flash }, got = [];
+      const mode = lock ? 'manual' : 'continuous';
+      [['exposureMode', 'exposure'], ['whiteBalanceMode', 'white balance'], ['focusMode', 'focus']].forEach(([k, name]) => {
+        if (Array.isArray(caps[k]) && caps[k].includes(mode)) { adv[k] = mode; if (lock) got.push(name); }
+      });
+      let ok = true;
+      try { await track.applyConstraints({ advanced: [adv] }); }
+      catch (e) { ok = false; got.length = 0; try { await track.applyConstraints({ advanced: [{ torch: S.flash }] }); ok = true; } catch (e2) {} }
+      c.locked = got;
+      c.torch = ok && S.flash && !!(track && track.getSettings && track.getSettings().torch !== false);
     }
+    const setTorch = () => applyCam(locking);
     async function switchLens() {
       if (!stream || c.lenses.length < 2) return false;
       const cur = track && track.getSettings ? track.getSettings().deviceId : '';
@@ -557,7 +572,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
           const all = await navigator.mediaDevices.enumerateDevices();
           c.lenses = all.filter(d => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label));
         } catch (e) { c.lenses = []; }
-        await setTorch(S.flash);
+        await applyCam(false);
         resetTrack(); lastT = null; offset = null; c.state = 'nofinger';
         schedule();
       } catch (e) {
@@ -640,7 +655,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const cueWord = $('cueWord'), cueSub = $('cueSub'), clock = $('clock'), needle = $('needle'), syncVal = $('syncVal'), paceHint = $('paceHint');
   const HINT = paceHint.textContent;
   const pulseMsg = $('pulseMsg'), hrEl = $('hr'), wave = $('wave'), wctx = wave.getContext('2d');
-  let lastMsg = '', lastHr = '', lastLens = '';
+  let lastMsg = '', lastHr = '', lastLens = '', lastInfo = '';
   function drawWave(rgb) {
     const W = wave.width, H = wave.height, pts = cam.wave;
     wctx.clearRect(0, 0, W, H);
@@ -742,6 +757,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       if (hrText !== lastHr) hrEl.textContent = lastHr = hrText;
       drawWave(c);
       const ln = cam.lensLabel ? 'Lens: ' + cam.lensLabel.slice(0, 40) : '';
+      const info = cam.fps ? Math.round(cam.fps) + ' frames a second. ' + (cam.locked.length ? 'Locked: ' + cam.locked.join(', ') + '.' : 'Safari is keeping exposure automatic; the pulse filter removes its slow drift.') : '';
+      if (info !== lastInfo) $('camInfo').textContent = lastInfo = info;
       if (ln && ln !== lastLens) $('lensName').textContent = lastLens = ln;
     }
     if (hint !== lastHint) paceHint.textContent = lastHint = hint;
