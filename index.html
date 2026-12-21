@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breath lamp</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600&family=Young+Serif&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: the page is a dark room; the lamp lights it. Lamp stage fills the space, a quiet control column sits beside it. Single theme by choice. */
+:root {
+  color-scheme: dark;
+  --room: #14110f;          /* unlit room, warm near-black */
+  --wall: #221d19;          /* panel surface */
+  --line: #3a322c;          /* hairlines and tracks */
+  --ink: #f1e9df;           /* primary text */
+  --ink-soft: #a99d90;      /* secondary text */
+  --amber: 255 168 72;      /* lamp, settling */
+  --blue: 96 164 255;       /* lamp, in sync */
+  --lamp: 255 168 72;       /* live lamp colour, set by script */
+  --lvl: 0.5;               /* live breath level 0..1, set by script */
+  --font-display: "Young Serif", Georgia, "Times New Roman", serif;
+  --font-body: "Albert Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--room);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+.app {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+/* ---------- stage ---------- */
+.stage {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 28px 24px 28px;
+  min-height: 0;
+}
+.wash {              /* light the lamp throws on the room */
+  position: absolute; inset: -20%;
+  background:
+    radial-gradient(closest-side at 50% 46%, rgb(var(--lamp) / .42), rgb(var(--lamp) / .12) 45%, transparent 72%);
+  opacity: calc(.12 + var(--lvl) * .88);
+  pointer-events: none;
+}
+.stage > *:not(.wash) { position: relative; }
+.top {
+  width: 100%;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+}
+h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: .01em;
+  margin: 0;
+  text-wrap: balance;
+}
+.clock {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.clock b { color: var(--ink); font-weight: 500; }
+
+.lamp-wrap {
+  flex: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0;
+  min-height: 0;
+}
+.shade {
+  width: clamp(150px, 26vh, 220px);
+  aspect-ratio: 5 / 7;
+  border-radius: 50% 50% 46% 46% / 42% 42% 30% 30%;
+  background:
+    radial-gradient(ellipse at 50% 62%, rgb(255 255 255 / calc(.15 + var(--lvl) * .7)), transparent 58%),
+    rgb(var(--lamp) / calc(.16 + var(--lvl) * .84));
+  box-shadow:
+    0 0 calc(20px + var(--lvl) * 70px) rgb(var(--lamp) / calc(.15 + var(--lvl) * .5)),
+    0 0 calc(60px + var(--lvl) * 180px) rgb(var(--lamp) / calc(.05 + var(--lvl) * .3)),
+    inset 0 -18px 30px rgb(0 0 0 / .18);
+  transform: scale(calc(.97 + var(--lvl) * .05));
+  will-change: transform;
+}
+.foot {
+  width: clamp(84px, 14vh, 120px);
+  height: 16px;
+  margin-top: -3px;
+  border-radius: 3px 3px 9px 9px;
+  background: linear-gradient(#3b322b, #1d1815);
+  box-shadow: 0 14px 30px rgb(0 0 0 / .5);
+}
+.cue {
+  margin-top: 30px;
+  text-align: center;
+}
+.cue-word {
+  font-family: var(--font-display);
+  font-size: clamp(30px, 5vw, 44px);
+  line-height: 1.1;
+}
+.cue-sub {
+  margin-top: 6px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  min-height: 1.45em;
+}
+
+/* touch pad */
+.pad {
+  appearance: none;
+  font: inherit;
+  color: var(--ink);
+  width: min(100%, 420px);
+  padding: 16px 20px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--lamp) / .45);
+  background: rgb(20 17 15 / .55);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none; -webkit-user-select: none;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  transition: background .15s, transform .15s, border-color .15s;
+}
+.pad .dot {
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 1.5px solid rgb(var(--lamp));
+  transition: background .12s;
+  flex: none;
+}
+.pad.held { background: rgb(var(--lamp) / .22); border-color: rgb(var(--lamp)); transform: scale(.985); }
+.pad.held .dot { background: rgb(var(--lamp)); }
+.pad small { color: var(--ink-soft); font-size: 13px; }
+
+/* camera pulse strip */
+.pulse {
+  width: min(100%, 420px);
+  padding: 10px 16px;
+  border-radius: 18px;
+  border: 1px solid rgb(var(--lamp) / .45);
+  background: rgb(20 17 15 / .55);
+  display: flex; align-items: center; gap: 14px;
+}
+.pulse[hidden], .pad[hidden] { display: none; }
+.pulse canvas { width: 120px; height: 44px; flex: none; }
+.pulse-text { display: flex; flex-direction: column; min-width: 0; }
+.pulse-text b { font-family: var(--font-display); font-weight: 400; font-size: 20px; font-variant-numeric: tabular-nums; }
+.pulse-text span { color: var(--ink-soft); font-size: 13px; }
+.pulse video { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+
+/* ---------- panel ---------- */
+.panel {
+  background: var(--wall);
+  border-left: 1px solid var(--line);
+  padding: 28px 24px;
+  display: flex; flex-direction: column; gap: 26px;
+  overflow-y: auto;
+}
+.actions { display: flex; gap: 10px; }
+.btn {
+  appearance: none; font: inherit; font-weight: 600;
+  padding: 12px 18px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--line); background: transparent; color: var(--ink);
+}
+.btn.primary { flex: 1; background: var(--ink); color: var(--room); border-color: var(--ink); }
+.btn:hover { filter: brightness(1.08); }
+.btn[hidden] { display: none; }
+
+.group { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.label { font-weight: 600; }
+.value { color: var(--ink-soft); font-variant-numeric: tabular-nums; text-align: right; }
+.hint { color: var(--ink-soft); font-size: 13px; margin: 0; }
+
+input[type=range] {
+  appearance: none; -webkit-appearance: none;
+  width: 100%; height: 22px; margin: 0; background: transparent; cursor: pointer;
+}
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--ink); margin-top: -7px; border: none;
+}
+input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); border: none; }
+
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg label { position: relative; text-align: center; }
+.seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; margin: 0; width: 100%; height: 100%; }
+.seg span { display: block; padding: 9px 0; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.seg label + label span { border-left: 1px solid var(--line); }
+.seg input:checked + span { background: var(--line); color: var(--ink); font-weight: 600; }
+.seg input:focus-visible + span { outline: 2px solid rgb(var(--blue)); outline-offset: -2px; }
+
+.switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.switch input { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 11px; background: var(--line); position: relative; margin: 0; cursor: pointer; transition: background .15s; flex: none; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-soft); transition: transform .15s, background .15s; }
+.switch input:checked { background: rgb(var(--amber) / .55); }
+.switch input:checked::after { transform: translateX(16px); background: var(--ink); }
+
+/* sync meter */
+.meter { height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgb(var(--amber)), rgb(var(--blue))); position: relative; opacity: .9; }
+.meter i { position: absolute; top: -5px; width: 4px; height: 16px; border-radius: 2px; background: var(--ink); left: 0; transform: translateX(-2px); transition: left .3s linear; }
+.meter-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-soft); }
+
+.summary {
+  border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+}
+.summary[hidden] { display: none; }
+.summary h2 { font-family: var(--font-display); font-weight: 400; font-size: 18px; margin: 0 0 4px; }
+.summary p { margin: 0; color: var(--ink-soft); }
+
+.about { margin-top: auto; border-top: 1px solid var(--line); padding-top: 16px; }
+.about p { margin: 0 0 8px; color: var(--ink-soft); font-size: 13px; max-width: 60ch; }
+.about p:last-child { margin: 0; }
+
+:focus-visible { outline: 2px solid rgb(var(--blue)); outline-offset: 3px; }
+
+@media (max-width: 820px) {
+  .app { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 100%; }
+  .panel { overflow-y: visible; border-left: none; border-top: 1px solid var(--line); padding: 24px 16px 32px; }
+  .stage { padding: 20px 16px 24px; min-height: 540px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shade { transform: none; }
+  .pad, .meter i { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <main class="stage" id="stage">
+    <div class="wash" aria-hidden="true"></div>
+
+    <div class="top">
+      <h1>Breath lamp</h1>
+      <div class="clock" id="clock" aria-live="off"><b>3:00</b> session</div>
+    </div>
+
+    <div class="lamp-wrap">
+      <div class="shade" aria-hidden="true"></div>
+      <div class="foot" aria-hidden="true"></div>
+      <div class="cue">
+        <div class="cue-word" id="cueWord">Breathe in</div>
+        <div class="cue-sub" id="cueSub">Follow the light. In as it swells, out as it fades.</div>
+      </div>
+    </div>
+
+    <button class="pad" id="pad" type="button" aria-pressed="false">
+      <span class="dot" aria-hidden="true"></span>
+      <span>Hold while you breathe in <small>or hold Space</small></span>
+    </button>
+
+    <div class="pulse" id="pulse" hidden>
+      <canvas id="wave" width="240" height="88" aria-hidden="true"></canvas>
+      <div class="pulse-text">
+        <b id="hr">Pulse</b>
+        <span id="pulseMsg" aria-live="polite">Begin, then rest a fingertip over the rear camera.</span>
+      </div>
+      <video id="cam" playsinline muted></video>
+    </div>
+  </main>
+
+  <aside class="panel">
+    <div class="actions">
+      <button class="btn primary" id="go" type="button">Begin session</button>
+      <button class="btn" id="end" type="button" hidden>End</button>
+    </div>
+
+    <div class="summary" id="summary" hidden>
+      <h2>Session complete</h2>
+      <p id="summaryText"></p>
+    </div>
+
+    <div class="group">
+      <div class="row"><span class="label" id="syncLabel">Your sync with the light</span><span class="value" id="syncVal">Not tracking</span></div>
+      <div class="meter" aria-hidden="true"><i id="needle"></i></div>
+      <div class="meter-ends"><span>Settling</span><span>In sync</span></div>
+      <p class="hint" id="paceHint">Hold the pad each time you inhale and let go to exhale. The lamp turns blue as your breath matches its rhythm.</p>
+    </div>
+
+    <div class="group">
+      <div class="row">
+        <label class="switch" for="camOn"><input type="checkbox" id="camOn" checked><span class="label">Read pulse with camera</span></label>
+      </div>
+      <p class="hint">Hold the phone and cover the rear camera with a fingertip, lightly and still. If the flash does not come on by itself, try the flashlight from Control Center, or hold your finger up to a bright lamp or window.</p>
+    </div>
+
+    <div class="group">
+      <div class="row"><label class="label" for="bpm">Pace</label><span class="value" id="bpmVal"></span></div>
+      <input type="range" id="bpm" min="4.5" max="7" step="0.1" value="5.5">
+      <p class="hint" id="splitVal"></p>
+    </div>
+
+    <div class="group">
+      <span class="label" id="lenLabel">Session length</span>
+      <div class="seg" role="radiogroup" aria-labelledby="lenLabel">
+        <label><input type="radio" name="mins" id="mins3" value="3" checked><span>3 min</span></label>
+        <label><input type="radio" name="mins" id="mins5" value="5"><span>5</span></label>
+        <label><input type="radio" name="mins" id="mins10" value="10"><span>10</span></label>
+        <label><input type="radio" name="mins" id="mins20" value="20"><span>20</span></label>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="row"><label class="label" for="bright">Brightness</label><span class="value" id="brightVal"></span></div>
+      <input type="range" id="bright" min="0.3" max="1" step="0.05" value="0.85">
+    </div>
+
+    <div class="group">
+      <div class="row">
+        <label class="switch" for="sound"><input type="checkbox" id="sound" checked><span class="label">Ambient sound</span></label>
+        <span class="value" id="volVal"></span>
+      </div>
+      <input type="range" id="vol" min="0" max="1" step="0.05" value="0.5" aria-label="Sound volume">
+    </div>
+
+    <div class="about">
+      <p>Resonance breathing is slow, even breathing at about 4.5 to 7 breaths a minute, with the exhale a little longer than the inhale. Most people settle near 5.5 to 6. Try a few paces and keep the one that feels easiest.</p>
+      <p>With the camera on, the page watches your fingertip redden with each heartbeat and measures how much your heart rate rises and falls with each breath. The lamp turns blue as that wave grows steady. Video never leaves your phone. This is a relaxation aid, not a medical device.</p>
+    </div>
+  </aside>
+</div>
+
+<script src="pulse.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const root = document.documentElement;
+  const KEY = 'resonance-lamp.settings.v1';
+  const INHALE = 0.4;                         // share of each breath spent inhaling
+  const AMBER = [255, 168, 72], BLUE = [96, 164, 255];
+
+  // ---------- settings ----------
+  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, vol: 0.5, camera: true };
+  try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+  S.bpm = Math.min(7, Math.max(4.5, +S.bpm || 5.5));
+  if (![3, 5, 10, 20].includes(+S.mins)) S.mins = 3;
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+  const CAM_OK = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  if (!CAM_OK) S.camera = false;
+
+  // ---------- session state ----------
+  let mode = 'idle';            // idle | running | paused | done
+  let phase = 0;                // 0..1 through the current breath
+  let elapsed = 0;              // seconds of session
+  let breaths = 0;
+  let held = false, tracking = false;
+  let sync = 0.5, trackedTime = 0, syncedTime = 0, camMix = 0;
+  let presses = [];             // timestamps of recent inhale starts
+  let last = performance.now();
+
+  const fmt = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const clamp01 = x => Math.min(1, Math.max(0, x));
+
+  function levelAt(p) {
+    return p < INHALE
+      ? 0.5 - 0.5 * Math.cos(Math.PI * p / INHALE)
+      : 0.5 + 0.5 * Math.cos(Math.PI * (p - INHALE) / (1 - INHALE));
+  }
+
+  // ---------- sound ----------
+  let ctx = null, master, droneGain, noiseGain, noiseFilter;
+  function initAudio() {
+    if (ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      ctx = new AC();
+      master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+      droneGain = ctx.createGain(); droneGain.gain.value = 0.5; droneGain.connect(master);
+      [[110, .09], [164.8, .05], [220.6, .035], [329.6, .012]].forEach(([f, g]) => {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+        const og = ctx.createGain(); og.gain.value = g;
+        o.connect(og).connect(droneGain); o.start();
+      });
+      const len = ctx.sampleRate * 3, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      let b = 0;
+      for (let i = 0; i < len; i++) { b = 0.97 * b + 0.03 * (Math.random() * 2 - 1); d[i] = b * 6; }
+      const n = ctx.createBufferSource(); n.buffer = buf; n.loop = true;
+      noiseFilter = ctx.createBiquadFilter(); noiseFilter.type = 'bandpass'; noiseFilter.frequency.value = 400; noiseFilter.Q.value = 0.6;
+      noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
+      n.connect(noiseFilter).connect(noiseGain).connect(master); n.start();
+    } catch (e) { ctx = null; }
+  }
+  function setMaster() {
+    if (!ctx) return;
+    const on = mode === 'running' && S.sound;
+    master.gain.setTargetAtTime(on ? S.vol : 0, ctx.currentTime, 0.4);
+    if (mode === 'running') ctx.resume?.().catch(() => {});
+  }
+
+  // ---------- controls ----------
+  const el = { go: $('go'), end: $('end'), pad: $('pad'), camOn: $('camOn'), bpm: $('bpm'), bright: $('bright'), sound: $('sound'), vol: $('vol') };
+
+  function renderSettings() {
+    el.bpm.value = S.bpm; el.bright.value = S.bright; el.sound.checked = S.sound; el.vol.value = S.vol;
+    const r = $('mins' + S.mins); if (r) r.checked = true;
+    const T = 60 / S.bpm;
+    $('bpmVal').textContent = S.bpm.toFixed(1) + ' breaths a minute';
+    $('splitVal').textContent = (T * INHALE).toFixed(1) + ' s in, ' + (T * (1 - INHALE)).toFixed(1) + ' s out';
+    $('brightVal').textContent = Math.round(S.bright * 100) + '%';
+    $('volVal').textContent = S.sound ? Math.round(S.vol * 100) + '%' : 'Off';
+    el.vol.disabled = !S.sound;
+    el.camOn.checked = S.camera; el.camOn.disabled = !CAM_OK;
+    $('pulse').hidden = !S.camera; el.pad.hidden = S.camera;
+    $('syncLabel').textContent = S.camera ? 'Heart and breath in step' : 'Your sync with the light';
+  }
+  function renderMode() {
+    el.go.textContent = { idle: 'Begin session', running: 'Pause', paused: 'Resume', done: 'Begin again' }[mode];
+    el.end.hidden = !(mode === 'running' || mode === 'paused');
+    setMaster();
+    if (mode === 'running' && S.camera) cam.start(); else cam.stop();
+    if (mode === 'running') wake(); else unwake();
+  }
+
+  // keep the screen on during a session
+  let lock = null;
+  function wake() { if (!lock && navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { lock = l; l.addEventListener('release', () => { lock = null; }); }).catch(() => {}); }
+  function unwake() { if (lock) { lock.release().catch(() => {}); lock = null; } }
+
+  // ---------- camera pulse ----------
+  const cam = (() => {
+    const video = $('cam'), small = document.createElement('canvas');
+    small.width = 32; small.height = 24;
+    const g = small.getContext('2d', { willReadFrequently: true });
+    let stream = null, starting = false, torch = false;
+    let proc = null, fingerSince = null, dts = [], lastT = null, useGreen = false, offset = null;
+    const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '' };
+
+    function resetTrack() { proc = null; fingerSince = null; dts = []; c.hr = null; c.resonance = null; c.wave = []; }
+
+    function sample(t, r, gr, b) {
+      const dt = lastT === null ? 0 : t - lastT; lastT = t;
+      if (r + gr + b < 45) { resetTrack(); c.state = 'dark'; return; }
+      if (!(r > 60 && r > 1.5 * gr && r > 1.5 * b)) { resetTrack(); c.state = 'nofinger'; return; }
+      if (fingerSince === null) { fingerSince = t; dts = []; }
+      if (!proc) {
+        c.state = 'settling';
+        if (dt > 0) dts.push(dt);
+        if (t - fingerSince < 1 || dts.length < 8) return;
+        const fs = Math.min(120, Math.max(10, 1 / Pulse.median(dts)));
+        useGreen = r > 250 && gr > 12;             // red is clipped, green still carries the pulse
+        proc = new Pulse.PulseProcessor(fs);
+      }
+      const beat = proc.add(useGreen ? gr : r, t);
+      c.wave.push([t, proc.y]);
+      while (c.wave.length && c.wave[0][0] < t - 6) c.wave.shift();
+      if (beat) { c.hr = proc.heartRate(); c.resonance = Pulse.measureResonance(proc.beats, S.bpm, t); }
+      const steady = proc.steady(t);
+      if (!steady) c.resonance = null;
+      c.state = steady ? 'reading' : 'settling';
+    }
+
+    function onFrame(now, meta) {
+      if (!stream) return;
+      if (video.readyState >= 2 && video.videoWidth) {
+        g.drawImage(video, 0, 0, 32, 24);
+        const d = g.getImageData(4, 3, 24, 18).data;
+        let r = 0, gr = 0, b = 0;
+        for (let i = 0; i < d.length; i += 4) { r += d[i]; gr += d[i + 1]; b += d[i + 2]; }
+        const n = d.length / 4;
+        // Prefer the frame's own clock: it is steadier than the callback time.
+        let t = performance.now() / 1000;
+        if (meta && meta.mediaTime > 0) {
+          if (offset === null || Math.abs(meta.mediaTime + offset - t) > 0.5) offset = t - meta.mediaTime;
+          t = meta.mediaTime + offset;
+        }
+        if (lastT === null || t > lastT + 0.004) sample(t, r / n, gr / n, b / n);
+      }
+      schedule();
+    }
+    function schedule() {
+      if (!stream) return;
+      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onFrame);
+      else requestAnimationFrame(t => onFrame(t, null));
+    }
+
+    async function start() {
+      if (stream || starting || !CAM_OK) return;
+      starting = true; c.error = ''; c.state = 'starting';
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }
+        });
+        if (!(mode === 'running' && S.camera)) { st.getTracks().forEach(t => t.stop()); starting = false; c.state = 'off'; return; }
+        stream = st; video.srcObject = st;
+        await video.play().catch(() => {});
+        const track = st.getVideoTracks()[0];
+        torch = false;
+        try { await track.applyConstraints({ advanced: [{ torch: true }] }); torch = !!(track.getSettings && track.getSettings().torch); } catch (e) {}
+        c.torch = torch;
+        resetTrack(); lastT = null; offset = null; c.state = 'nofinger';
+        schedule();
+      } catch (e) {
+        c.state = 'error';
+        c.error = e && e.name === 'NotAllowedError' ? 'Camera access was refused. Allow it in Safari settings for this site, then begin again.'
+                : location.protocol !== 'https:' && location.hostname !== 'localhost' ? 'The camera only works on a secure (https) page.'
+                : 'Could not open the camera.';
+      }
+      starting = false;
+    }
+    function stop() {
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
+      resetTrack(); if (c.state !== 'error') c.state = 'off';
+    }
+    return Object.assign(c, { start, stop });
+  })();
+  document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'running') { mode = 'paused'; renderMode(); } });
+  el.camOn.addEventListener('change', () => { S.camera = el.camOn.checked; renderSettings(); save(); renderMode(); });
+
+  el.bpm.addEventListener('input', () => { S.bpm = +el.bpm.value; renderSettings(); save(); });
+  el.bright.addEventListener('input', () => { S.bright = +el.bright.value; renderSettings(); save(); });
+  el.vol.addEventListener('input', () => { S.vol = +el.vol.value; renderSettings(); save(); setMaster(); });
+  el.sound.addEventListener('change', () => { S.sound = el.sound.checked; renderSettings(); save(); setMaster(); });
+  document.querySelectorAll('input[name=mins]').forEach(r => r.addEventListener('change', () => { S.mins = +r.value; save(); }));
+
+  function begin() {
+    phase = 0; elapsed = 0; breaths = 0;
+    tracking = false; sync = 0.5; trackedTime = 0; syncedTime = 0; presses = []; camMix = 0;
+    $('summary').hidden = true;
+    mode = 'running';
+  }
+  function finish(completed) {
+    mode = completed ? 'done' : 'idle';
+    if (completed || elapsed > 20) {
+      let t = breaths + (breaths === 1 ? ' breath' : ' breaths') + ' in ' + fmt(elapsed) + ' at ' + S.bpm.toFixed(1) + ' a minute.';
+      if (trackedTime > 15) t += (S.camera ? ' Your heart and breath were in step for ' : ' Your breath was in sync with the light for ') + Math.round(100 * syncedTime / trackedTime) + '% of the time you tracked it.';
+      $('summaryText').textContent = t;
+      $('summary').querySelector('h2').textContent = completed ? 'Session complete' : 'Session ended early';
+      $('summary').hidden = false;
+    }
+    tracking = false;
+    renderMode();
+  }
+  el.go.addEventListener('click', () => {
+    initAudio();
+    if (mode === 'running') mode = 'paused';
+    else if (mode === 'paused') mode = 'running';
+    else begin();
+    renderMode();
+  });
+  el.end.addEventListener('click', () => finish(false));
+
+  // ---------- touch pad ----------
+  function setHeld(v) {
+    if (held === v) return;
+    held = v;
+    el.pad.classList.toggle('held', v);
+    el.pad.setAttribute('aria-pressed', String(v));
+    if (v && mode === 'running') {
+      if (!tracking) { tracking = true; sync = 0.5; }
+      presses.push(performance.now());
+      if (presses.length > 5) presses.shift();
+    }
+  }
+  el.pad.addEventListener('pointerdown', e => { try { el.pad.setPointerCapture(e.pointerId); } catch (x) {} setHeld(true); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.pad.addEventListener(t, () => setHeld(false)));
+  el.pad.addEventListener('contextmenu', e => e.preventDefault());
+  const spaceOK = t => !t.closest || !t.closest('input, select, textarea');   // buttons still answer to Enter
+  addEventListener('keydown', e => { if (e.code === 'Space' && spaceOK(e.target)) { e.preventDefault(); if (!e.repeat) setHeld(true); } });
+  addEventListener('keyup', e => { if (e.code === 'Space') { if (spaceOK(e.target)) e.preventDefault(); setHeld(false); } });
+  addEventListener('blur', () => setHeld(false));
+
+  // ---------- frame loop ----------
+  const cueWord = $('cueWord'), cueSub = $('cueSub'), clock = $('clock'), needle = $('needle'), syncVal = $('syncVal'), paceHint = $('paceHint');
+  const HINT = paceHint.textContent;
+  const pulseMsg = $('pulseMsg'), hrEl = $('hr'), wave = $('wave'), wctx = wave.getContext('2d');
+  let lastMsg = '', lastHr = '';
+  function drawWave(rgb) {
+    const W = wave.width, H = wave.height, pts = cam.wave;
+    wctx.clearRect(0, 0, W, H);
+    wctx.lineWidth = 3; wctx.lineJoin = 'round'; wctx.strokeStyle = 'rgb(' + rgb.join(',') + ')';
+    wctx.beginPath();
+    if (pts.length < 3) { wctx.globalAlpha = .35; wctx.moveTo(0, H / 2); wctx.lineTo(W, H / 2); wctx.stroke(); wctx.globalAlpha = 1; return; }
+    const tEnd = pts[pts.length - 1][0];
+    let lo = Infinity, hi = -Infinity;
+    for (const p of pts) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; }
+    const span = Math.max(hi - lo, 1e-6);
+    pts.forEach((p, i) => { const x = W - (tEnd - p[0]) / 6 * W, y = H - 8 - (p[1] - lo) / span * (H - 16); i ? wctx.lineTo(x, y) : wctx.moveTo(x, y); });
+    wctx.stroke();
+  }
+  let lastCue = '', lastSub = '', lastClock = '', lastSync = '', lastHint = '';
+
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const T = 60 / S.bpm;
+    const total = S.mins * 60;
+
+    if (mode !== 'paused' && mode !== 'done') {
+      phase += dt / T;
+      let wrapped = false;
+      if (phase >= 1) { phase -= 1; wrapped = true; }
+      if (mode === 'running') {
+        elapsed += dt;
+        if (wrapped) breaths++;
+        const inhaling = phase < INHALE;
+        if (S.camera) {
+          const live = cam.state === 'reading' && cam.resonance;
+          camMix += ((live ? cam.resonance.score : 0) - camMix) * (1 - Math.exp(-dt / 3));
+          if (live) { trackedTime += dt; if (camMix >= 0.8) syncedTime += dt; }
+        } else if (tracking) {
+          const match = held === inhaling ? 1 : 0;
+          sync += (match - sync) * (1 - Math.exp(-dt / 10));
+          trackedTime += dt;
+          if (sync >= 0.8) syncedTime += dt;
+        }
+        if (elapsed >= total && wrapped) { phase = 0; finish(true); }
+      }
+    }
+
+    // lamp
+    const lvl = mode === 'done' ? 0.25 : levelAt(phase);
+    const camLive = S.camera && mode === 'running' && cam.state === 'reading' && !!cam.resonance;
+    const mix = S.camera ? (mode === 'running' ? camMix : 0) : tracking ? clamp01((sync - 0.55) / 0.3) : 0;
+    const c = AMBER.map((a, i) => Math.round(a + (BLUE[i] - a) * mix));
+    root.style.setProperty('--lvl', (lvl * S.bright).toFixed(3));
+    root.style.setProperty('--lamp', c.join(' '));
+
+    // sound follows the light
+    if (ctx && mode === 'running') {
+      const t = ctx.currentTime;
+      noiseGain.gain.setTargetAtTime(0.02 + lvl * 0.2, t, 0.08);
+      noiseFilter.frequency.setTargetAtTime(300 + lvl * 700, t, 0.08);
+      droneGain.gain.setTargetAtTime(0.55 + lvl * 0.45, t, 0.08);
+    }
+
+    // words
+    let word, sub;
+    if (mode === 'done') { word = 'Well done'; sub = 'Breathe normally for a moment before you get up.'; }
+    else if (mode === 'paused') { word = 'Paused'; sub = 'Resume when you are ready.'; }
+    else {
+      const inhaling = phase < INHALE;
+      word = inhaling ? 'Breathe in' : 'Breathe out';
+      const left = inhaling ? (INHALE - phase) * T : (1 - phase) * T;
+      sub = mode === 'running' ? Math.max(1, Math.ceil(left)) + ' s' : 'Follow the light. In as it swells, out as it fades.';
+    }
+    if (word !== lastCue) cueWord.textContent = lastCue = word;
+    if (sub !== lastSub) cueSub.textContent = lastSub = sub;
+
+    const ck = mode === 'idle' ? '<b>' + fmt(total) + '</b> session'
+             : mode === 'done' ? '<b>' + fmt(elapsed) + '</b> done'
+             : '<b>' + fmt(total - elapsed) + '</b> left';
+    if (ck !== lastClock) clock.innerHTML = lastClock = ck;
+
+    // sync meter
+    const sv = (S.camera ? camLive : tracking) ? (mix >= 0.95 ? 'In sync' : mix > 0.4 ? 'Getting closer' : 'Settling') : 'Not tracking';
+    if (sv !== lastSync) syncVal.textContent = lastSync = sv;
+    needle.style.left = (mix * 100).toFixed(1) + '%';
+    let hint = HINT;
+    if (tracking && presses.length >= 3) {
+      const span = (presses[presses.length - 1] - presses[0]) / 1000 / (presses.length - 1);
+      if (span > 3 && span < 30) hint = 'You are breathing at about ' + (60 / span).toFixed(1) + ' a minute. The light is at ' + S.bpm.toFixed(1) + '.';
+    }
+    if (S.camera) {
+      hint = camLive ? 'Your heart rate is swinging ' + cam.resonance.swing.toFixed(0) + ' beats a minute with each breath. A bigger, steadier swing turns the lamp blue.'
+           : 'Once your pulse has been steady for a few breaths, the lamp turns blue as your heart rate rises and falls in step with your breathing.';
+      const msg = { off: 'Begin, then rest a fingertip over the rear camera.', starting: 'Opening the camera.', error: cam.error,
+        dark: 'Too dark. Turn on the flashlight or face your finger toward a bright light.',
+        nofinger: cam.torch ? 'Cover the rear camera and flash with a fingertip.' : 'Cover the rear camera with a fingertip. The flash did not come on, so use a bright light behind your finger.',
+        settling: 'Finding your pulse. Keep still, light pressure.',
+        reading: cam.resonance ? 'Pulse steady.' : 'Pulse steady. Measuring over the next few breaths.' }[cam.state] || '';
+      const hrText = (cam.state === 'reading' && cam.hr ? Math.round(cam.hr) + ' bpm' : 'Pulse');
+      if (msg !== lastMsg) pulseMsg.textContent = lastMsg = msg;
+      if (hrText !== lastHr) hrEl.textContent = lastHr = hrText;
+      drawWave(c);
+    }
+    if (hint !== lastHint) paceHint.textContent = lastHint = hint;
+
+    requestAnimationFrame(frame);
+  }
+
+  renderSettings();
+  renderMode();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
