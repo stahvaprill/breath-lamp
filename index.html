@@ -168,6 +168,7 @@ h1 {
 .pulse-text b { font-family: var(--font-display); font-weight: 400; font-size: 20px; font-variant-numeric: tabular-nums; }
 .pulse-text span { color: var(--ink-soft); font-size: 13px; }
 .pulse video { order: -1; width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: #000; flex: none; }
+select { font: inherit; color: var(--ink); background: var(--wall); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; max-width: 64%; }
 .btn.small { padding: 7px 12px; font-size: 13px; font-weight: 500; }
 
 /* ---------- panel ---------- */
@@ -319,7 +320,9 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
         <label class="switch" for="camOn"><input type="checkbox" id="camOn" checked><span class="label">Read pulse with camera</span></label>
       </div>
       <p class="hint">Hold the phone and cover the rear camera with a fingertip, lightly and still. If the flash does not come on by itself, try the flashlight from Control Center, or hold your finger up to a bright lamp or window.</p>
-      <div class="row"><span class="value" id="lensName" style="text-align:left;min-width:0;overflow-wrap:anywhere">Lens: default</span><button class="btn small" style="flex:none" id="lensBtn" type="button">Switch lens</button></div>
+      <div class="row" style="align-items:center"><label class="label" for="lensSel">Camera</label>
+        <select id="lensSel"><option value="">Automatic (main rear lens)</option></select></div>
+      <p class="hint" id="lensName"></p>
       <p class="hint" id="camInfo"></p>
       <label class="switch" for="flashOn"><input type="checkbox" id="flashOn" checked><span class="label">Flash</span></label>
       <p class="hint">The small preview in the pulse strip shows what the camera sees, so you can tell which lens to cover. If your finger gets warm, cover only the lens and let the flash shine beside your fingertip, or turn the flash off and face a bright light.</p>
@@ -372,7 +375,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const AMBER = [255, 168, 72], BLUE = [96, 164, 255];
 
   // ---------- settings ----------
-  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, vol: 0.5, camera: true, flash: true, lens: '', level: 'standard' };
+  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, vol: 0.5, camera: true, flash: true, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard' };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
   S.bpm = Math.min(7, Math.max(4.5, +S.bpm || 5.5));
   if (![3, 5, 10, 20].includes(+S.mins)) S.mins = 3;
@@ -467,6 +470,19 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     setMaster();
     if (mode === 'running' && S.camera) cam.start(); else cam.stop();
     if (mode === 'running') wake(); else unwake();
+  }
+
+  function renderCams() {
+    const sel = $('lensSel');
+    while (sel.options.length > 1) sel.remove(1);
+    (S.cams || []).forEach(d => {
+      const o = document.createElement('option');
+      o.value = d.id; o.dataset.label = d.label;
+      o.textContent = d.label.slice(0, 40) + (/dual|triple/i.test(d.label) ? ' (switches by itself)' : '');
+      sel.appendChild(o);
+    });
+    sel.value = S.lens;
+    if (sel.value !== S.lens) sel.value = '';
   }
 
   // keep the screen on during a session
@@ -569,14 +585,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       c.torch = ok && S.flash && !!(track && track.getSettings && track.getSettings().torch !== false);
     }
     const setTorch = () => applyCam(locking);
-    async function switchLens() {
-      if (!stream || c.lenses.length < 2) return false;
-      const cur = track && track.getSettings ? track.getSettings().deviceId : '';
-      const i = c.lenses.findIndex(d => d.deviceId === cur);
-      S.lens = c.lenses[(i + 1) % c.lenses.length].deviceId; save();
-      stop(); await start();
-      return true;
-    }
+    async function restart() { if (stream) { stop(); await start(); } }
 
     async function start() {
       if (simWanted) { startSim(); return; }
@@ -585,23 +594,28 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       try {
         want = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 60 } };
         const open = v => navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign(v, want) });
-        let st;
-        if (S.lens) { try { st = await open({ deviceId: { exact: S.lens } }); } catch (e) { S.lens = ''; save(); } }
+        const byId = id => open({ deviceId: { exact: id } }).catch(() => null);
+        const idOf = x => { const t = x.getVideoTracks()[0]; return t.getSettings ? t.getSettings().deviceId : ''; };
+        let st = (S.lens || S.autoLens) ? await byId(S.lens || S.autoLens) : null;
         if (!st) st = await open({ facingMode: { ideal: 'environment' } });
-        // The default rear camera on multi-lens phones is a combined camera that hops between
-        // lenses when something is close. Pin one physical lens so it stays put.
         try {
-          const all = await navigator.mediaDevices.enumerateDevices();
-          c.lenses = all.filter(d => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label) && !/dual|triple/i.test(d.label));
-          if (!S.lens && c.lenses.length) {
-            const main = c.lenses.find(d => !/ultra|tele/i.test(d.label)) || c.lenses[0];
-            const t0 = st.getVideoTracks()[0];
-            if (main.deviceId !== (t0.getSettings ? t0.getSettings().deviceId : '')) {
-              const pinned = await open({ deviceId: { exact: main.deviceId } }).catch(() => null);
-              if (pinned) { st.getTracks().forEach(t => t.stop()); st = pinned; }
-            }
-            if (st.getVideoTracks()[0].getSettings().deviceId === main.deviceId) { S.lens = main.deviceId; save(); }
+          const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label);
+          S.cams = all.map(d => ({ id: d.deviceId, label: d.label }));
+          let wantId = '';
+          if (S.lens) {
+            // Chosen by hand. Ids can change between visits, so fall back to the saved name.
+            const hit = all.find(d => d.deviceId === S.lens) || all.find(d => d.label === S.lensLabel);
+            if (hit) { wantId = hit.deviceId; S.lens = hit.deviceId; } else { S.lens = ''; S.lensLabel = ''; }
           }
+          if (!S.lens) {
+            // Automatic: the default rear camera on multi-lens phones is a combined camera that hops
+            // between lenses when something is close. Pin the main physical lens so it stays put.
+            const single = all.filter(d => /back|rear|environment/i.test(d.label) && !/dual|triple/i.test(d.label));
+            const main = single.find(d => !/ultra|tele/i.test(d.label)) || single[0];
+            if (main) { wantId = main.deviceId; S.autoLens = main.deviceId; }
+          }
+          if (wantId && wantId !== idOf(st)) { const sw = await byId(wantId); if (sw) { st.getTracks().forEach(t => t.stop()); st = sw; } }
+          save(); renderCams();
         } catch (e) {}
         if (!(mode === 'running' && S.camera)) { st.getTracks().forEach(t => t.stop()); starting = false; c.state = 'off'; return; }
         stream = st; video.srcObject = st;
@@ -626,12 +640,14 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       c.sim = false;
       resetTrack(); if (c.state !== 'error') c.state = 'off';
     }
-    return Object.assign(c, { start, stop, startSim, setTorch, switchLens });
+    return Object.assign(c, { start, stop, startSim, setTorch, restart });
   })();
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'running') { mode = 'paused'; renderMode(); } });
   $('flashOn').addEventListener('change', () => { S.flash = $('flashOn').checked; save(); cam.setTorch(S.flash); });
-  $('lensBtn').addEventListener('click', async () => {
-    if (!(await cam.switchLens())) $('lensName').textContent = mode === 'running' ? 'Only one rear lens is offered here' : 'Begin a session first, then switch';
+  $('lensSel').addEventListener('change', () => {
+    const sel = $('lensSel');
+    S.lens = sel.value; S.lensLabel = S.lens ? sel.options[sel.selectedIndex].dataset.label : '';
+    save(); cam.restart();
   });
   $('simBtn').addEventListener('click', () => { cam.startSim(); });
   el.camOn.addEventListener('change', () => { S.camera = el.camOn.checked; renderSettings(); save(); renderMode(); });
@@ -694,7 +710,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const cueWord = $('cueWord'), cueSub = $('cueSub'), clock = $('clock'), needle = $('needle'), syncVal = $('syncVal'), paceHint = $('paceHint');
   const HINT = paceHint.textContent;
   const pulseMsg = $('pulseMsg'), hrEl = $('hr'), wave = $('wave'), wctx = wave.getContext('2d');
-  let lastMsg = '', lastHr = '', lastLens = '', lastInfo = '';
+  let lastMsg = '', lastHr = '', lastLens = null, lastInfo = '';
   function drawWave(rgb) {
     const W = wave.width, H = wave.height, pts = cam.wave;
     wctx.clearRect(0, 0, W, H);
@@ -795,16 +811,18 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       if (msg2 !== lastMsg) pulseMsg.textContent = lastMsg = msg2;
       if (hrText !== lastHr) hrEl.textContent = lastHr = hrText;
       drawWave(c);
-      const ln = cam.lensLabel ? 'Lens: ' + cam.lensLabel.slice(0, 40) : '';
+      const ln = cam.lensLabel ? 'In use: ' + cam.lensLabel.slice(0, 40) : (S.cams && S.cams.length ? '' : 'The list of cameras fills in after you begin a session and allow the camera.');
       const info = cam.fps ? Math.round(cam.fps) + ' frames a second. ' + (cam.locked.length ? 'Locked: ' + cam.locked.join(', ') + '.' : 'Safari is keeping exposure automatic; the pulse filter removes its slow drift.') : '';
       if (info !== lastInfo) $('camInfo').textContent = lastInfo = info;
-      if (ln && ln !== lastLens) $('lensName').textContent = lastLens = ln;
+      if (ln !== lastLens) $('lensName').textContent = lastLens = ln;
     }
     if (hint !== lastHint) paceHint.textContent = lastHint = hint;
 
     requestAnimationFrame(frame);
   }
 
+  if (!Array.isArray(S.cams)) S.cams = [];
+  renderCams();
   renderSettings();
   renderMode();
   requestAnimationFrame(frame);
