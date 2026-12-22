@@ -280,6 +280,29 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 
 :focus-visible { outline: 2px solid rgb(var(--blue)); outline-offset: 3px; }
 
+@media (max-width: 374px) { .clock { white-space: normal; text-align: right; } .top, .top-right { gap: 8px; } }
+
+/* ---------- progress history ---------- */
+.h-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 14px 0 20px; }
+.h-stats b { display: block; font-size: 28px; font-weight: 600; line-height: 1.1; }
+.h-stats span { color: var(--ink-soft); font-size: 13px; }
+.seg.two { grid-template-columns: repeat(2, 1fr); }
+.h-read { min-height: 34px; margin-top: 14px; color: var(--ink-soft); font-size: 14px; }
+.h-read b { color: var(--ink); font-size: 22px; font-weight: 600; }
+.h-read span { float: right; padding-top: 7px; }
+#histChart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+#histChart text { fill: var(--ink-soft); font-size: 12px; font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+.h-grid { stroke: var(--line); } .h-base { stroke: #5a4e45; } .h-cross { stroke: #7a6b5f; }
+.h-line { fill: none; stroke: rgb(var(--blue)); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.h-dot { fill: rgb(var(--blue)); stroke: var(--wall); stroke-width: 2; }
+.h-list { list-style: none; margin: 18px 0 14px; padding: 0; border-top: 1px solid var(--line); }
+.h-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.h-main { min-width: 0; } .h-main b { display: block; font-weight: 500; } .h-main span { color: var(--ink-soft); font-size: 13px; }
+.h-del { appearance: none; font: inherit; font-size: 13px; color: var(--ink-soft); background: none; border: none; padding: 10px 0 10px 8px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.h-undo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; }
+.h-undo[hidden] { display: none; }
+.h-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
+
 /* ---------- how-to ---------- */
 dialog.guide {
   border: 1px solid var(--line); border-radius: 22px; padding: 18px 22px 20px;
@@ -314,6 +337,9 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
       <h1>Breath lamp</h1>
       <div class="top-right">
         <div class="clock" id="clock" aria-live="off"><b>3:00</b> session</div>
+        <button class="cog" type="button" data-open-history aria-label="Progress history" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7.5 15l4-4.5 3 2.5 5-6"/></svg>
+        </button>
         <button class="cog" id="cogBtn" type="button" aria-label="Settings" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         </button>
@@ -335,6 +361,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
         <p id="summaryText"></p>
         <div id="summaryExtra"></div>
         <button class="btn small" id="resumeBtn" type="button" style="margin-top:10px" hidden>Resume</button>
+        <button class="btn small" id="seeHist" type="button" style="margin-top:10px" data-open-history hidden>See progress</button>
       </div>
 
       <button class="pad" id="pad" type="button" aria-pressed="false">
@@ -453,8 +480,40 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
     <details class="more about">
       <summary>How this works</summary>
       <p>Resonance breathing is slow, even breathing at about 4.5 to 7 breaths a minute, with the exhale a little longer than the inhale. Most people settle near 5.5 to 6.</p>
-      <p>With the camera on, the page watches your fingertip redden with each heartbeat and measures how much your heart rate rises and falls with each breath. The lamp turns blue as that wave grows steady. Video never leaves your phone. This is a relaxation aid, not a medical device.</p>
+      <p>With the camera on, the page watches your fingertip redden with each heartbeat and measures how much your heart rate rises and falls with each breath. The lamp turns blue as that wave grows steady. Video never leaves your phone, and your progress history is kept only in this browser. This is a relaxation aid, not a medical device.</p>
     </details>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="history" aria-labelledby="histTitle">
+  <div class="sheet-head">
+    <h2 id="histTitle">Progress</h2>
+    <button class="btn small" id="closeHist" type="button">Done</button>
+  </div>
+  <div class="sheet-body">
+    <div class="h-undo" id="histUndo" role="status" hidden><span id="histUndoText"></span><button class="btn small" id="histUndoBtn" type="button">Undo</button></div>
+    <p class="hint" id="histEmpty" style="padding-top:12px">No sessions yet. Any session of a minute or more is added here when it ends.</p>
+    <div id="histBody" hidden>
+      <div class="h-stats">
+        <div><b id="hWeek">0</b><span>sessions in 7 days</span></div>
+        <div><b id="hMins">0</b><span>minutes in all</span></div>
+        <div><b id="hStreak">0</b><span>days in a row</span></div>
+      </div>
+      <div class="seg two" role="radiogroup" aria-label="What the chart shows">
+        <label><input type="radio" name="hmeasure" id="hm-swing" value="swing" checked><span>Heart rate swing</span></label>
+        <label><input type="radio" name="hmeasure" id="hm-blue" value="blue"><span>Time in blue</span></label>
+      </div>
+      <div class="h-read" id="histRead"></div>
+      <div id="histChart"></div>
+      <p class="hint" id="histNote"></p>
+      <ul class="h-list" id="histList"></ul>
+      <div class="h-actions">
+        <button class="btn small" id="histMore" type="button" hidden>Show all</button>
+        <button class="btn small" id="histCopy" type="button">Copy for a spreadsheet</button>
+        <button class="btn small" id="histClear" type="button">Clear history</button>
+      </div>
+    </div>
+    <p class="hint">Kept only in this browser. Safari may clear it if you do not open the app for a week or more, so copy it now and then if you want to keep it.</p>
   </div>
 </dialog>
 
@@ -514,6 +573,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
 </dialog>
 
 <script src="pulse.js"></script>
+<script src="history.js"></script>
 <script>
 (() => {
   'use strict';
@@ -590,6 +650,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   }
   const SKEY = 'resonance-lamp.session.v1';
   let sync = 0.5, trackedTime = 0, syncedTime = 0, camMix = 0;
+  let swingSum = 0, steadySum = 0, simUsed = false, pending = null;     // for the progress history
   let presses = [];             // timestamps of recent inhale starts
   let last = performance.now();
 
@@ -947,26 +1008,38 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   // Progress is saved every few seconds so a reload or a closed tab does not lose the session.
   function saveSession() {
     if (test) return;
-    try { localStorage.setItem(SKEY, JSON.stringify({ elapsed, breaths, mins: S.mins, trackedTime, syncedTime, at: Date.now() })); } catch (e) {}
+    try { localStorage.setItem(SKEY, JSON.stringify({ elapsed, breaths, mins: S.mins, trackedTime, syncedTime, swingSum, steadySum, simUsed, bpm: S.bpm, cam: S.camera, level: S.level, at: Date.now() })); } catch (e) {}
   }
   function clearSession() { try { localStorage.removeItem(SKEY); } catch (e) {} }
+  // Adds a session to the progress history. Under a minute, or with the made-up pulse, is not counted.
+  function record(v, done) {
+    if (v.simUsed || !(v.elapsed >= 60)) return false;
+    const read = v.cam ? v.trackedTime || 0 : 0, avg = x => (read ? (x || 0) / read : 0);
+    return Progress.add({ at: v.at, secs: Math.round(v.elapsed), bpm: v.bpm || S.bpm, kind: 'session', cam: !!v.cam, level: v.cam ? v.level || '' : '',
+      swing: avg(v.swingSum), steady: avg(v.steadySum), blue: avg(v.syncedTime), read: Math.round(read), done: !!done });
+  }
   function offerResume() {
     let v = null;
     try { v = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) {}
-    if (!v || !(v.elapsed > 20) || Date.now() - v.at > 6 * 3600e3 || v.elapsed >= v.mins * 60) { clearSession(); return; }
+    if (!v || !(v.elapsed > 20) || Date.now() - v.at > 6 * 3600e3 || v.elapsed >= v.mins * 60) { if (v) record(v, v.elapsed >= v.mins * 60); clearSession(); return; }
+    pending = v;
     $('summary').querySelector('h2').textContent = 'Session interrupted';
     $('summaryText').textContent = 'Your last session stopped at ' + fmt(v.elapsed) + ' of ' + v.mins + ' minutes because the page was closed or reloaded.';
     const b = $('resumeBtn'); b.textContent = 'Resume from ' + fmt(v.elapsed); b.hidden = false;
     b.onclick = () => {
+      pending = null;                    // carrying on, so it is not a finished session yet
       initAudio(); begin();
       if ([3, 5, 10, 20].includes(v.mins)) { S.mins = v.mins; save(); renderSettings(); }
       elapsed = v.elapsed; breaths = v.breaths || 0; trackedTime = v.trackedTime || 0; syncedTime = v.syncedTime || 0;
+      swingSum = v.swingSum || 0; steadySum = v.steadySum || 0; simUsed = !!v.simUsed;
       renderMode();
     };
     $('summary').hidden = false;
   }
 
   function begin() {
+    if (pending) { record(pending, false); pending = null; }      // not resumed: keep what was done
+    swingSum = 0; steadySum = 0; simUsed = false; $('seeHist').hidden = true;
     phase = 0; elapsed = 0; breaths = 0;
     tracking = false; sync = 0.5; trackedTime = 0; syncedTime = 0; presses = []; camMix = 0;
     $('summary').hidden = true; $('resumeBtn').hidden = true; $('summaryExtra').textContent = '';
@@ -995,6 +1068,10 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
     // A winner must be a real response, not the luckiest bit of random variation.
     const best = top && top.swing >= 1 && top.coh >= 0.3 ? top : null, sim = cam.sim;
     S.bpm = best && !sim ? best.bpm : test.prev;
+    if (best && !sim && !simUsed) {
+      Progress.add({ at: Date.now(), secs: Math.round(elapsed), bpm: best.bpm, kind: 'test', cam: true, level: '', swing: best.swing, steady: best.coh, blue: 0, read: Math.round(best.t), done: true });
+      $('seeHist').hidden = false;
+    }
     if (best && !sim) S.bestSwing = Math.round(best.swing * 10) / 10;
     S.camera = test.prevCam;
     test = null; mode = 'done'; endWord = 'Test finished'; save(); closing();
@@ -1055,6 +1132,8 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
     }
     mode = completed ? 'done' : 'idle';
     clearSession(); $('resumeBtn').hidden = true;
+    const kept = record({ elapsed, bpm: S.bpm, cam: S.camera, level: S.level, trackedTime, syncedTime, swingSum, steadySum, simUsed, at: Date.now() }, completed);
+    $('seeHist').hidden = !kept;
     if (completed || elapsed > 20) {
       let t = breaths + (breaths === 1 ? ' breath' : ' breaths') + ' in ' + fmt(elapsed) + ' at ' + S.bpm.toFixed(1) + ' a minute.';
       if (trackedTime > 15) t += (S.camera ? ' Your heart and breath were in step for ' : ' Your breath was in sync with the light for ') + Math.round(100 * syncedTime / trackedTime) + (S.camera ? '% of the time your pulse was readable.' : '% of the time you tracked it.') + (cam.sim ? ' (Simulated pulse.)' : '');
@@ -1135,7 +1214,8 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
         if (S.camera) {
           const live = cam.state === 'reading' && cam.resonance;
           camMix += ((live ? scoreOf(cam.resonance) : 0) - camMix) * (1 - Math.exp(-dt / 6));
-          if (live) { trackedTime += dt; if (camMix >= 0.8) syncedTime += dt; }
+          if (cam.sim) simUsed = true;
+          if (live) { trackedTime += dt; swingSum += cam.resonance.swing * dt; steadySum += cam.resonance.coherence * dt; if (camMix >= 0.8) syncedTime += dt; }
         } else if (tracking) {
           const match = held === inhaling ? 1 : 0;
           sync += (match - sync) * (1 - Math.exp(-dt / 10));
@@ -1229,6 +1309,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   }
 
   if (!Array.isArray(S.cams)) S.cams = [];
+  Progress.init();
   renderCams();
   offerResume();
   renderSettings();
