@@ -267,7 +267,26 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 
 :focus-visible { outline: 2px solid rgb(var(--blue)); outline-offset: 3px; }
 
+/* ---------- how-to ---------- */
+dialog.guide {
+  border: 1px solid var(--line); border-radius: 22px; padding: 18px 22px 20px;
+  width: min(380px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto;
+  background: var(--wall); color: var(--ink);
+}
+dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
+.guide-top { display: flex; justify-content: space-between; align-items: center; color: var(--ink-soft); font-size: 14px; }
+.guide .step[hidden] { display: none; }
+.guide .art { display: block; width: 100%; height: 170px; margin: 10px 0 14px; }
+.guide h2 { font-family: var(--font-display); font-weight: 400; font-size: 24px; line-height: 1.2; margin: 0 0 8px; text-wrap: balance; }
+.guide .step p { margin: 0; min-height: 7.4em; }
+.guide .g-glow { animation: gbreath 10.9s ease-in-out infinite; transform-origin: 120px 80px; }
+@keyframes gbreath { 0%, 100% { opacity: .3; } 40% { opacity: 1; } }
+.guide-nav { display: flex; gap: 10px; margin: 14px 0; }
+.guide-check { display: flex; align-items: center; gap: 10px; color: var(--ink-soft); font-size: 14px; cursor: pointer; }
+.guide-check input { width: 18px; height: 18px; margin: 0; accent-color: rgb(var(--amber)); }
+
 @media (prefers-reduced-motion: reduce) {
+  .guide .g-glow { animation: none; }
   .shade { transform: none; }
   .pad, .meter i { transition: none; }
 }
@@ -414,12 +433,71 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       </div>
     </section>
 
+    <section class="sect">
+      <div class="row" style="align-items:center"><span class="label">How-to</span><button class="btn small" id="guideBtn" type="button">Show the how-to</button></div>
+    </section>
+
     <details class="more about">
       <summary>How this works</summary>
       <p>Resonance breathing is slow, even breathing at about 4.5 to 7 breaths a minute, with the exhale a little longer than the inhale. Most people settle near 5.5 to 6.</p>
       <p>With the camera on, the page watches your fingertip redden with each heartbeat and measures how much your heart rate rises and falls with each breath. The lamp turns blue as that wave grows steady. Video never leaves your phone. This is a relaxation aid, not a medical device.</p>
     </details>
   </div>
+</dialog>
+
+<dialog class="guide" id="guide" aria-labelledby="gTitle1">
+  <div class="guide-top">
+    <span id="gCount" aria-live="polite">1 of 4</span>
+    <button class="btn small" id="gSkip" type="button">Skip</button>
+  </div>
+
+  <div class="step">
+    <svg class="art" viewBox="0 0 240 160" aria-hidden="true">
+      <g class="g-glow"><ellipse cx="120" cy="76" rx="72" ry="74" fill="rgb(255 168 72 / .16)"/><rect x="85" y="20" width="70" height="100" rx="35" fill="rgb(255 168 72)"/></g>
+      <rect x="99" y="120" width="42" height="8" rx="3" fill="#4a4038"/>
+    </svg>
+    <h2 id="gTitle1">Breathe with the light</h2>
+    <p>Breathe in through your nose as the lamp swells, and out slowly as it fades. A higher chime marks the in-breath, a lower one the out-breath, so you can close your eyes. If you feel light-headed, stop and breathe normally.</p>
+  </div>
+
+  <div class="step" hidden>
+    <svg class="art" viewBox="0 0 240 160" aria-hidden="true">
+      <rect x="72" y="8" width="96" height="170" rx="16" fill="#3a322c" stroke="#5a4e45"/>
+      <rect x="80" y="16" width="54" height="56" rx="13" fill="#2a2420" stroke="#5a4e45"/>
+      <circle cx="94" cy="30" r="9" fill="#14110f" stroke="#7a6b5f"/><circle cx="94" cy="57" r="9" fill="#14110f" stroke="#7a6b5f"/><circle cx="118" cy="44" r="9" fill="#14110f" stroke="#7a6b5f"/>
+      <circle cx="119" cy="25" r="4" fill="#fff1d0"/>
+      <line x1="12" y1="112" x2="92" y2="58" stroke="#d99a78" stroke-width="34" stroke-linecap="round"/>
+      <circle cx="92" cy="57" r="16" fill="rgb(255 70 50 / .45)"/>
+    </svg>
+    <h2>Rest a fingertip on the lens</h2>
+    <p>Begin a session and allow the camera. Lightly cover the rear lens until the small preview glows solid red, then keep still. If the flash feels hot, move your finger off it, or turn the flash off in settings and face a bright light.</p>
+  </div>
+
+  <div class="step" hidden>
+    <svg class="art" viewBox="0 0 240 160" aria-hidden="true">
+      <defs><linearGradient id="gShift"><stop offset="0" stop-color="rgb(255 168 72)"/><stop offset="1" stop-color="rgb(96 164 255)"/></linearGradient></defs>
+      <rect x="26" y="34" width="44" height="64" rx="22" fill="rgb(255 168 72)"/><rect x="98" y="34" width="44" height="64" rx="22" fill="rgb(176 166 164)"/><rect x="170" y="34" width="44" height="64" rx="22" fill="rgb(96 164 255)"/>
+      <path d="M20 130 q12.5 -6 25 0 t25 0 q12.5 -16 25 0 t25 0 q12.5 -30 25 0 t25 0 q12.5 -40 25 0 t25 0" fill="none" stroke="url(#gShift)" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <h2>Watch amber turn to blue</h2>
+    <p>Your heart speeds up a little as you breathe in and slows as you breathe out. The bigger and steadier that wave, the bluer the lamp. It takes a few breaths to get a reading, so let it come to you.</p>
+  </div>
+
+  <div class="step" hidden>
+    <svg class="art" viewBox="0 0 240 160" aria-hidden="true">
+      <line x1="30" y1="132" x2="210" y2="132" stroke="#5a4e45" stroke-width="2"/>
+      <g fill="#5a4e45"><rect x="36" y="100" width="24" height="32" rx="5"/><rect x="72" y="76" width="24" height="56" rx="5"/><rect x="144" y="68" width="24" height="64" rx="5"/><rect x="180" y="96" width="24" height="36" rx="5"/></g>
+      <rect x="108" y="30" width="24" height="102" rx="5" fill="rgb(96 164 255)"/>
+    </svg>
+    <h2>Find your own pace</h2>
+    <p>Everyone has a breathing pace their heart responds to most. When you have 10 minutes, open settings (the cog) and tap Find my pace. It sets your pace and your targets for blue.</p>
+  </div>
+
+  <div class="guide-nav">
+    <button class="btn" id="gBack" type="button" hidden>Back</button>
+    <button class="btn primary" id="gNext" type="button">Next</button>
+  </div>
+  <label class="guide-check" for="gAgain"><input type="checkbox" id="gAgain" checked>Show this each time the app opens</label>
 </dialog>
 
 <script src="pulse.js"></script>
@@ -433,7 +511,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   const AMBER = [255, 168, 72], BLUE = [96, 164, 255];
 
   // ---------- settings ----------
-  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, tones: true, vol: 0.5, camera: true, flash: true, auto: false, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard', bestSwing: 0 };
+  const S = { bpm: 5.5, mins: 3, bright: 0.85, sound: true, tones: true, vol: 0.5, camera: true, flash: true, auto: false, lens: '', lensLabel: '', autoLens: '', cams: [], level: 'standard', bestSwing: 0, guide: true };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
   S.bpm = Math.min(7, Math.max(4.5, +S.bpm || 5.5));
   if (![3, 5, 10, 20].includes(+S.mins)) S.mins = 3;
@@ -864,6 +942,28 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     renderSettings(); renderMode();
   }
   $('clearPersonal').addEventListener('click', () => { S.bestSwing = 0; renderSettings(); save(); });
+  // ---------- how-to ----------
+  const guide = $('guide'), steps = [...guide.querySelectorAll('.step')];
+  let gStep = 0;
+  function showStep(n) {
+    gStep = n;
+    steps.forEach((el, i) => { el.hidden = i !== n; });
+    const h = steps[n].querySelector('h2'); h.id = h.id || 'gTitle' + (n + 1);
+    guide.setAttribute('aria-labelledby', h.id);
+    $('gCount').textContent = (n + 1) + ' of ' + steps.length;
+    $('gBack').hidden = n === 0;
+    $('gNext').textContent = n === steps.length - 1 ? 'Got it' : 'Next';
+  }
+  function openGuide() {
+    if (!guide.showModal || guide.open) return;
+    $('gAgain').checked = S.guide; showStep(0); guide.showModal(); $('gNext').focus();
+  }
+  $('gNext').addEventListener('click', () => { if (gStep < steps.length - 1) showStep(gStep + 1); else guide.close(); });
+  $('gBack').addEventListener('click', () => { showStep(gStep - 1); $('gNext').focus(); });
+  $('gSkip').addEventListener('click', () => guide.close());
+  $('gAgain').addEventListener('change', () => { S.guide = $('gAgain').checked; save(); });
+  $('guideBtn').addEventListener('click', () => { sheet.close(); openGuide(); });
+
   const sheet = $('settings');
   $('cogBtn').addEventListener('click', () => { if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', ''); });
   $('closeSet').addEventListener('click', () => sheet.close ? sheet.close() : sheet.removeAttribute('open'));
@@ -911,7 +1011,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   el.pad.addEventListener('pointerdown', e => { try { el.pad.setPointerCapture(e.pointerId); } catch (x) {} setHeld(true); });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.pad.addEventListener(t, () => setHeld(false)));
   el.pad.addEventListener('contextmenu', e => e.preventDefault());
-  const spaceOK = t => !t.closest || !t.closest('input, select, textarea');   // buttons still answer to Enter
+  const spaceOK = t => !t.closest || !t.closest('input, select, textarea, dialog');   // buttons still answer to Enter
   addEventListener('keydown', e => { if (e.code === 'Space' && spaceOK(e.target)) { e.preventDefault(); if (!e.repeat) setHeld(true); } });
   addEventListener('keyup', e => { if (e.code === 'Space') { if (spaceOK(e.target)) e.preventDefault(); setHeld(false); } });
   addEventListener('blur', () => setHeld(false));
@@ -1051,6 +1151,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   offerResume();
   renderSettings();
   renderMode();
+  // An interrupted session comes first: do not cover its Resume button.
+  if (S.guide && $('resumeBtn').hidden) openGuide();
   requestAnimationFrame(frame);
 })();
 </script>
