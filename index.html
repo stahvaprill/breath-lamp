@@ -52,9 +52,8 @@ body {
   padding: 20px 20px 24px;
 }
 .wash {              /* light the lamp throws on the room */
-  position: absolute; inset: -20%;
-  background:
-    radial-gradient(closest-side at 50% 46%, rgb(var(--lamp) / .42), rgb(var(--lamp) / .12) 45%, transparent 72%);
+  position: fixed; inset: 0;
+  background: radial-gradient(75vmax 60vh at 50% 38%, rgb(var(--lamp) / .42), rgb(var(--lamp) / .12) 45%, transparent 75%);
   opacity: calc(.12 + var(--lvl) * .88);
   pointer-events: none;
 }
@@ -80,11 +79,10 @@ h1 {
 .clock b { color: var(--ink); font-weight: 500; }
 
 .lamp-wrap {
-  flex: 1;
+  flex: 1 0 auto;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 0;
-  min-height: 0;
-}
+  }
 .shade {
   width: clamp(120px, 21vh, 220px);
   aspect-ratio: 5 / 7;
@@ -182,6 +180,19 @@ select { font: inherit; color: var(--ink); background: var(--wall); border: 1px 
 }
 .cog:hover { background: var(--wall); }
 
+/* a result or resume card takes the place of the live readouts */
+.dock:has(.summary:not([hidden])) .sync, .dock:has(.summary:not([hidden])) .pulse, .dock:has(.summary:not([hidden])) .pad { display: none; }
+.stage:has(.summary:not([hidden])) .shade { width: clamp(84px, 13vh, 130px); }
+.stage:has(.summary:not([hidden])) .foot { width: clamp(56px, 8vh, 76px); height: 11px; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .stage { flex-flow: row wrap; align-items: center; justify-content: center; gap: 10px 32px; padding: 12px 20px 16px; }
+  .lamp-wrap { flex: 1 1 220px; }
+  .dock { flex: 1 1 300px; }
+  .shade { width: min(110px, 26vh); }
+  .foot { width: 64px; height: 11px; }
+  .cue { margin-top: 12px; }
+}
+
 /* ---------- settings sheet ---------- */
 dialog.sheet {
   border: none; padding: 0; margin: 0 0 0 auto;
@@ -237,6 +248,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .seg span { display: block; padding: 9px 0; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .seg label + label span { border-left: 1px solid var(--line); }
 .seg input:checked + span { background: var(--line); color: var(--ink); font-weight: 600; }
+.seg input:disabled { cursor: default; }
+.seg input:disabled + span { opacity: .4; }
 .seg input:focus-visible + span { outline: 2px solid rgb(var(--blue)); outline-offset: -2px; }
 
 .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
@@ -534,9 +547,12 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   };
   const nice = x => (x < 10 ? x.toFixed(1).replace(/\.0$/, '') : String(Math.round(x)));
   const scoreOf = r => ramp(r.swing, swingRange()) * ramp(r.coherence, LEVELS[S.level].steady);
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(test ? Object.assign({}, S, { bpm: test.prev }) : S)); } catch (e) {} };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(test ? Object.assign({}, S, { bpm: test.prev, camera: test.prevCam }) : S)); } catch (e) {} };
   const CAM_OK = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   if (!CAM_OK) S.camera = false;
+  // Repair anything odd in saved settings rather than letting it break the sound or the light.
+  const within = (v, lo, hi, d) => (typeof v === 'number' && v >= lo && v <= hi ? v : d);
+  S.vol = within(S.vol, 0, 1, 0.5); S.bright = within(S.bright, 0.3, 1, 0.85); S.bestSwing = within(S.bestSwing, 0, 60, 0);
 
   // ---------- session state ----------
   let mode = 'idle';            // idle | running | paused | done
@@ -546,7 +562,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   let held = false, tracking = false;
   let pauseReason = '', lastSaved = 0, cueState = null;
   // Find my pace: a run of fixed paces, scoring how strongly the heart follows each one.
-  let test = null;
+  let test = null, endWord = '';
   const FAST = /[?&]fast\b/.test(location.search);            // short stages, for checking the flow
   const STAGE = FAST ? 48 : 120, SETTLE = FAST ? 32 : 40, MIN_VALID = FAST ? 8 : 40;
   const TEST_PACES = [6.5, 6.0, 5.5, 5.0, 4.5];
@@ -613,18 +629,25 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
       n.connect(noiseFilter).connect(noiseGain).connect(ambient); n.start();
     } catch (e) { ctx = null; }
   }
+  let quiet = 0;
   function setMaster() {
     if (!ctx) return;
-    master.gain.setTargetAtTime(mode === 'running' ? S.vol : 0, ctx.currentTime, 0.4);
-    ambient.gain.setTargetAtTime(S.sound ? 1 : 0, ctx.currentTime, 0.3);
+    clearTimeout(quiet);
+    const ringing = mode === 'done' && S.tones;          // let the closing bowls fade by themselves
+    master.gain.setTargetAtTime(mode === 'running' || ringing ? S.vol : 0, ctx.currentTime, 0.4);
+    ambient.gain.setTargetAtTime(S.sound && mode === 'running' ? 1 : 0, ctx.currentTime, mode === 'done' ? 1.2 : 0.3);
     if (mode === 'running') ctx.resume?.().catch(() => {});
+    else quiet = setTimeout(() => { if (mode !== 'running') { master.gain.value = 0; ctx.suspend?.().catch(() => {}); } }, ringing ? 11000 : 2500);
   }
   // Breath cue in the style of a sound-bath singing bowl: a soft strike, bell-like overtones
   // that are not exact multiples of the note, a slow shimmer from two slightly detuned
   // voices, and a long ring. A higher bowl for "in", a lower one a fifth below for "out".
-  function cue(inhale) {
-    if (!ctx || !S.tones || mode !== 'running') return;
-    const t = ctx.currentTime, base = inhale ? 262 : 175;
+  function cue(inhale) { if (mode === 'running') bowl(inhale ? 262 : 175, 0); }
+  // Session over: three slow bowls, so you know with your eyes closed.
+  function closing() { bowl(262, 0.3); bowl(175, 1.8); bowl(131, 3.3); }
+  function bowl(base, delay) {
+    if (!ctx || !S.tones) return;
+    const t = ctx.currentTime + delay;
     const out = ctx.createGain(); out.gain.value = 0.2; out.connect(master);
     // [overtone ratio, loudness, ring time in seconds, shimmer rate in Hz]
     [[1, 0.5, 7, 0.6], [2.71, 0.11, 3.2, 1.0], [5.15, 0.025, 1.4, 1.5]].forEach(([ratio, lvl, ring, beat]) => {
@@ -639,7 +662,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
         o.connect(og).connect(g); o.start(t); o.stop(t + ring + 0.1);
       });
     });
-    setTimeout(() => { try { out.disconnect(); } catch (e) {} }, 7500);
+    setTimeout(() => { try { out.disconnect(); } catch (e) {} }, 7500 + delay * 1000);
   }
 
   // ---------- controls ----------
@@ -657,7 +680,10 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
     el.bpm.disabled = !!test;
     $('autoOn').checked = S.auto && S.camera; $('autoOn').disabled = !S.camera;
     $('autoVal').textContent = !(S.auto && S.camera) ? '' : auto && mode !== 'idle' ? 'Started at ' + auto.anchor.toFixed(1) : 'On';
-    el.camOn.checked = S.camera; el.camOn.disabled = !CAM_OK;
+    el.camOn.checked = S.camera; el.camOn.disabled = !CAM_OK || !!test;
+    // Mid-session, a length you have already passed would end it on the spot.
+    const live = mode === 'running' || mode === 'paused';
+    document.querySelectorAll('input[name=mins]').forEach(x => { x.disabled = !!test || (live && +x.value * 60 <= elapsed); });
     $('flashOn').checked = S.flash; $('flashOn').disabled = !S.camera;
     $('flashVal').textContent = !S.camera ? '' : S.flash ? 'On while reading' : 'Stays off';
     const lr = $('lvl-' + S.level); if (lr) lr.checked = true;
@@ -695,7 +721,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
 
   // keep the screen on during a session
   let lock = null;
-  function wake() { if (!lock && navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { lock = l; l.addEventListener('release', () => { lock = null; }); }).catch(() => {}); }
+  function wake() { if (!lock && navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { if (mode !== 'running' || lock) { l.release().catch(() => {}); return; } lock = l; l.addEventListener('release', () => { lock = null; }); }).catch(() => {}); }
   function unwake() { if (lock) { lock.release().catch(() => {}); lock = null; } }
 
   // ---------- camera pulse ----------
@@ -704,40 +730,60 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
     small.width = 32; small.height = 24;
     const g = small.getContext('2d', { willReadFrequently: true });
     let stream = null, starting = false, torch = false;
-    let proc = null, fingerSince = null, dts = [], lastT = null, useGreen = false, offset = null;
+    let procs = null, active = 0, fingerSince = null, gapSince = null, dts = [], lastT = null, offset = null, lastFrame = 0;
     const c = { state: 'off', hr: null, resonance: null, wave: [], torch: false, error: '', sim: false, lensLabel: '', lenses: [], fps: 0, locked: [], drops: 0 };
     let track = null, locking = false, want = {};
-    let simWanted = false;
+    let simWanted = false, again = false, run = 0;
 
-    function resetTrack() { if (locking) applyCam(false); c.fps = 0; proc = null; fingerSince = null; dts = []; c.hr = null; c.resonance = null; c.wave = []; }
+    function resetTrack() { if (locking) applyCam(false); c.fps = 0; procs = null; active = 0; fingerSince = null; gapSince = null; dts = []; c.hr = null; c.resonance = null; c.wave = []; }
 
     function sample(t, r, gr, b) {
       const dt = lastT === null ? 0 : t - lastT; lastT = t;
-      if (r + gr + b < 45) { resetTrack(); c.state = 'dark'; return; }
-      if (!(r > 60 && r > 1.5 * gr && r > 1.5 * b)) { resetTrack(); c.state = 'nofinger'; return; }
-      if (fingerSince === null) { fingerSince = t; dts = []; }
-      if (!proc) {
-        c.state = 'settling';
-        if (dt > 0) dts.push(dt);
-        if (t - fingerSince < 1 || dts.length < 8) return;
-        const fs = Math.min(120, Math.max(10, 1 / Pulse.median(dts)));
-        useGreen = r > 250 && gr > 12;             // red is clipped, green still carries the pulse
-        proc = new Pulse.PulseProcessor(fs);
-        c.fps = fs;
-        applyCam(true);            // freeze exposure, white balance and focus where the browser allows it
+      const dark = r + gr + b < 45;
+      if (dark || !(r > 60 && r > 1.5 * gr && r > 1.5 * b)) {
+        // A brief slip should not throw away minutes of readings.
+        if (procs && gapSince === null) { gapSince = t; procs.forEach(p => p.gap()); }
+        if (procs && t - gapSince < 1.5) return;
+        resetTrack(); c.state = dark ? 'dark' : 'nofinger'; return;
       }
-      const beat = proc.add(useGreen ? gr : r, t);
+      gapSince = null;
+      if (fingerSince === null) { fingerSince = t; dts = []; }
+      if (dt > 0 && dt < 0.5) { dts.push(dt); if (dts.length > 45) dts.shift(); }
+      if (!procs) {
+        c.state = 'settling';
+        if (t - fingerSince < 1 || dts.length < 8) return;
+        c.fps = rate();
+        // Follow the red and the green light at once: strong light can saturate red.
+        procs = [new Pulse.PulseProcessor(c.fps), new Pulse.PulseProcessor(c.fps)];
+        applyCam(true);            // freeze exposure, white balance and focus where the browser allows it
+      } else if (dts.length === 45 && Math.abs(rate() / c.fps - 1) > 0.2) {
+        c.fps = rate(); procs.forEach(p => p.retune(c.fps));       // the camera changed speed
+      }
+      const beats = [procs[0].add(r, t), procs[1].add(gr, t)];
+      const ok = [procs[0].steady(t), procs[1].steady(t)];
+      if (!ok[active] && ok[1 - active]) { active = 1 - active; c.wave = []; }
+      const proc = procs[active];
       c.wave.push([t, proc.y]);
       while (c.wave.length && c.wave[0][0] < t - 6) c.wave.shift();
-      if (beat) { c.hr = proc.heartRate(); c.resonance = Pulse.measureResonance(proc.beats, S.bpm, t); }
-      const steady = proc.steady(t);
-      if (!steady) c.resonance = null;
-      c.state = steady ? 'reading' : 'settling';
+      if (beats[active]) { c.hr = proc.heartRate(); c.resonance = Pulse.measureResonance(proc.beats, S.bpm, t); }
+      if (!ok[active]) c.resonance = null;
+      c.state = ok[active] ? 'reading' : 'settling';
+    }
+    const rate = () => Math.min(120, Math.max(10, 1 / Pulse.median(dts)));
+
+    // Called every screen refresh: notices when the camera goes quiet, which it does not announce.
+    function watch(now) {
+      if (!stream || starting) return;
+      const idle = now - lastFrame;
+      if (idle > 1500 && c.state !== 'stalled') { resetTrack(); c.state = 'stalled'; }
+      if (idle > 5000) { c.drops++; stop(); if (c.drops <= 5) start(); else { c.state = 'error'; c.error = 'The phone keeps stopping the camera. Let it cool down, then begin again.'; } }
     }
 
     function onFrame(now, meta) {
       if (!stream) return;
       if (video.readyState >= 2 && video.videoWidth) {
+        if (video.requestVideoFrameCallback || video.currentTime !== onFrame.at) lastFrame = performance.now();
+        onFrame.at = video.currentTime;
         g.drawImage(video, 0, 0, 32, 24);
         const d = g.getImageData(4, 3, 24, 18).data;
         let r = 0, gr = 0, b = 0;
@@ -790,19 +836,21 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
       try { await track.applyConstraints(Object.assign({}, want, { advanced: [adv] })); }
       catch (e) { ok = false; got.length = 0; try { await track.applyConstraints(Object.assign({}, want, { advanced: [{ torch: S.flash }] })); ok = true; } catch (e2) {} }
       c.locked = got;
-      c.torch = ok && S.flash && !!(track && track.getSettings && track.getSettings().torch !== false);
+      const on = track && track.getSettings ? track.getSettings().torch : undefined;
+      c.torch = ok && S.flash && (on === undefined ? !!caps.torch : on);
     }
     const setTorch = () => applyCam(locking);
-    async function restart() { if (stream) { stop(); await start(); } }
+    async function restart() { if (starting) { again = true; return; } if (stream) { stop(); await start(); } }
 
     async function start() {
       if (simWanted) { startSim(); return; }
       if (stream || starting || !CAM_OK) return;
-      starting = true; c.error = ''; c.state = 'starting';
+      starting = true; again = false; c.error = ''; c.state = 'starting';
+      const mineRun = ++run, wanted = () => run === mineRun && mode === 'running' && S.camera;
       try {
         want = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 60 } };
         const open = v => navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign(v, want) });
-        const byId = id => open({ deviceId: { exact: id } }).catch(() => null);
+        const byId = id => open({ deviceId: { exact: id } }).catch(e => { if (e && e.name === 'NotAllowedError') throw e; return null; });
         const idOf = x => { const t = x.getVideoTracks()[0]; return t.getSettings ? t.getSettings().deviceId : ''; };
         let st = (S.lens || S.autoLens) ? await byId(S.lens || S.autoLens) : null;
         if (!st) st = await open({ facingMode: { ideal: 'environment' } });
@@ -822,12 +870,19 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
             const main = single.find(d => !/ultra|tele/i.test(d.label)) || single[0];
             if (main) { wantId = main.deviceId; S.autoLens = main.deviceId; }
           }
-          if (wantId && wantId !== idOf(st)) { const sw = await byId(wantId); if (sw) { st.getTracks().forEach(t => t.stop()); st = sw; } }
+          if (wantId && wantId !== idOf(st)) {
+            // Let go of the first camera before opening the next: iPhones allow one at a time.
+            const back = idOf(st);
+            st.getTracks().forEach(t => t.stop());
+            st = await byId(wantId) || await byId(back) || await open({ facingMode: { ideal: 'environment' } });
+          }
           save(); renderCams();
-        } catch (e) {}
-        if (!(mode === 'running' && S.camera)) { st.getTracks().forEach(t => t.stop()); starting = false; c.state = 'off'; return; }
+        } catch (e) { if (st.getVideoTracks()[0].readyState === 'ended') throw e; }
+        if (!wanted()) { st.getTracks().forEach(t => t.stop()); return settle(); }
         stream = st; video.srcObject = st;
-        await video.play().catch(() => {});
+        // Capped, because play() can wait forever if the camera is closed at the wrong moment.
+        await Promise.race([video.play().catch(() => {}), new Promise(r => setTimeout(r, 1200))]);
+        if (!wanted() || stream !== st) { st.getTracks().forEach(t => t.stop()); return settle(); }
         track = st.getVideoTracks()[0];
         c.lensLabel = track.label || '';
         const mine = st;
@@ -839,22 +894,36 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
         // Ask for the fastest frame rate this lens offers (capped at 120): finer beat timing.
         try { const fr = track.getCapabilities && track.getCapabilities().frameRate; if (fr && fr.max > 30) want.frameRate = { ideal: Math.min(120, fr.max) }; } catch (e) {}
         await applyCam(false);
+        if (!wanted() || stream !== st) { st.getTracks().forEach(t => t.stop()); return settle(); }
+        lastFrame = performance.now();
         resetTrack(); lastT = null; offset = null; c.state = 'nofinger';
         schedule();
       } catch (e) {
         c.state = 'error';
-        c.error = e && e.name === 'NotAllowedError' ? 'Camera blocked here. It works in Safari.'
+        const framed = (() => { try { return self !== top; } catch (x) { return true; } })();
+        c.error = e && e.name === 'NotAllowedError' ? (framed ? 'Camera blocked here. It works in Safari.' : 'Camera not allowed. Allow it in the browser\u2019s settings for this page, then begin again.')
+                : e && e.name === 'NotFoundError' ? 'No camera found on this device.'
+                : e && e.name === 'NotReadableError' ? 'Another app is using the camera. Close it, then begin again.'
                 : location.protocol !== 'https:' && location.hostname !== 'localhost' ? 'The camera only works on a secure (https) page.'
                 : 'Could not open the camera.';
       }
+      settle();
+    }
+    // Opening takes a moment. If you paused, resumed or picked another camera meanwhile, catch up.
+    function settle() {
       starting = false;
+      const want = mode === 'running' && S.camera;
+      if (!want) { stop(); return; }
+      if (again && stream) { again = false; stop(); start(); }
+      else if (!stream && c.state !== 'error') start();
     }
     function stop() {
       if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; track = null; video.srcObject = null; }
       c.sim = false;
       resetTrack(); if (c.state !== 'error') c.state = 'off';
     }
-    return Object.assign(c, { start, stop, startSim, setTorch, restart });
+    const endSim = () => { simWanted = false; c.sim = false; };
+    return Object.assign(c, { start, stop, startSim, endSim, setTorch, restart, watch });
   })();
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'running') { mode = 'paused'; pauseReason = 'hidden'; saveSession(); renderMode(); } });
   $('flashOn').addEventListener('change', () => { S.flash = $('flashOn').checked; renderSettings(); save(); cam.setTorch(S.flash); });
@@ -901,16 +970,17 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
     phase = 0; elapsed = 0; breaths = 0;
     tracking = false; sync = 0.5; trackedTime = 0; syncedTime = 0; presses = []; camMix = 0;
     $('summary').hidden = true; $('resumeBtn').hidden = true; $('summaryExtra').textContent = '';
-    if (test) { S.bpm = test.prev; test = null; }
-    auto = null;
-    pauseReason = ''; clearSession(); cueState = null;
+    if (test) { S.bpm = test.prev; S.camera = test.prevCam; test = null; }
+    auto = null; endWord = ''; cam.endSim();                    // each session tries the real camera first
+    cam.drops = 0; pauseReason = ''; clearSession(); cueState = null;
     mode = 'running';
   }
   function startTest() {
     initAudio();
-    if (!S.camera) { S.camera = true; }
+    const prevCam = S.camera;
     begin();
-    test = { idx: 0, results: [], prev: S.bpm, acc: newAcc() };
+    S.camera = true;
+    test = { idx: 0, results: [], prev: S.bpm, prevCam, acc: newAcc() };
     S.bpm = TEST_PACES[0];
     renderSettings(); renderMode();
   }
@@ -921,12 +991,17 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   }
   function finishTest() {
     const res = test.results, valid = res.filter(r => r.t >= MIN_VALID);
-    const best = valid.length >= 2 ? valid.reduce((a, b) => (b.score > a.score ? b : a)) : null;
-    S.bpm = best ? best.bpm : test.prev;
-    if (best && best.swing > 0) S.bestSwing = Math.round(best.swing * 10) / 10;
-    test = null; mode = 'done'; save();
-    $('summary').querySelector('h2').textContent = best ? 'Your pace: ' + best.bpm.toFixed(1) + ' breaths a minute' : 'Could not find your pace';
-    $('summaryText').textContent = best
+    const top = valid.length >= 2 ? valid.reduce((a, b) => (b.score > a.score ? b : a)) : null;
+    // A winner must be a real response, not the luckiest bit of random variation.
+    const best = top && top.swing >= 1 && top.coh >= 0.3 ? top : null, sim = cam.sim;
+    S.bpm = best && !sim ? best.bpm : test.prev;
+    if (best && !sim) S.bestSwing = Math.round(best.swing * 10) / 10;
+    S.camera = test.prevCam;
+    test = null; mode = 'done'; endWord = 'Test finished'; save(); closing();
+    $('summary').querySelector('h2').textContent = best ? (sim ? 'Simulated result: ' : 'Your pace: ') + best.bpm.toFixed(1) + ' breaths a minute' : 'Could not find your pace';
+    $('summaryText').textContent = best && sim ? 'This came from the made-up pulse, so nothing was saved. Your pace and blue targets are unchanged.'
+      : top && !best ? 'Your pulse was clear, but your heart rate did not follow your breathing closely enough at any pace to pick one. Try again when rested, breathing gently with the lamp. Your pace is unchanged.'
+      : best
       ? 'Your heart rate followed your breathing most strongly at this pace, so the lamp is now set to it. The blue targets are now based on your swing of ' + nice(best.swing) + ' beats a minute.'
       : 'There was not enough steady pulse signal at two or more paces. Check the waveform is regular before starting, keep your finger still, and try again. Your pace is unchanged.';
     const tb = document.createElement('table');
@@ -965,27 +1040,31 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   $('guideBtn').addEventListener('click', () => { sheet.close(); openGuide(); });
 
   const sheet = $('settings');
-  $('cogBtn').addEventListener('click', () => { if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', ''); });
+  $('cogBtn').addEventListener('click', () => { renderSettings(); if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', ''); });
   $('closeSet').addEventListener('click', () => sheet.close ? sheet.close() : sheet.removeAttribute('open'));
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });      // tap outside to close
   $('testBtn').addEventListener('click', () => { if (sheet.open) sheet.close(); startTest(); });
 
   function finish(completed) {
     if (test) {                      // test stopped by hand: put the pace back
-      S.bpm = test.prev; test = null; mode = 'idle'; tracking = false;
+      S.bpm = test.prev; S.camera = test.prevCam; test = null; mode = 'idle'; tracking = false; save();
+      $('summary').querySelector('h2').textContent = 'Test stopped';
+      $('summaryText').textContent = 'Your pace is still ' + S.bpm.toFixed(1) + ' breaths a minute. The test needs all five paces to compare them.';
+      $('summary').hidden = false;
       renderSettings(); renderMode(); return;
     }
     mode = completed ? 'done' : 'idle';
     clearSession(); $('resumeBtn').hidden = true;
     if (completed || elapsed > 20) {
       let t = breaths + (breaths === 1 ? ' breath' : ' breaths') + ' in ' + fmt(elapsed) + ' at ' + S.bpm.toFixed(1) + ' a minute.';
-      if (trackedTime > 15) t += (S.camera ? ' Your heart and breath were in step for ' : ' Your breath was in sync with the light for ') + Math.round(100 * syncedTime / trackedTime) + '% of the time you tracked it.';
+      if (trackedTime > 15) t += (S.camera ? ' Your heart and breath were in step for ' : ' Your breath was in sync with the light for ') + Math.round(100 * syncedTime / trackedTime) + (S.camera ? '% of the time your pulse was readable.' : '% of the time you tracked it.') + (cam.sim ? ' (Simulated pulse.)' : '');
       $('summaryText').textContent = t;
       $('summary').querySelector('h2').textContent = completed ? 'Session complete' : 'Session ended early';
       $('summary').hidden = false;
     }
     tracking = false;
-    renderMode();
+    if (completed) closing();
+    renderSettings(); renderMode();
   }
   el.go.addEventListener('click', () => {
     initAudio();
@@ -1011,7 +1090,8 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   el.pad.addEventListener('pointerdown', e => { try { el.pad.setPointerCapture(e.pointerId); } catch (x) {} setHeld(true); });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.pad.addEventListener(t, () => setHeld(false)));
   el.pad.addEventListener('contextmenu', e => e.preventDefault());
-  const spaceOK = t => !t.closest || !t.closest('input, select, textarea, dialog');   // buttons still answer to Enter
+  // Space is the breath key only while the pad is in use; otherwise it works buttons as usual.
+  const spaceOK = t => !S.camera && mode === 'running' && (!t.closest || !t.closest('input, select, textarea, dialog'));
   addEventListener('keydown', e => { if (e.code === 'Space' && spaceOK(e.target)) { e.preventDefault(); if (!e.repeat) setHeld(true); } });
   addEventListener('keyup', e => { if (e.code === 'Space') { if (spaceOK(e.target)) e.preventDefault(); setHeld(false); } });
   addEventListener('blur', () => setHeld(false));
@@ -1037,7 +1117,8 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
   let lastCue = '', lastSub = '', lastClock = '', lastSync = '', lastHint = '';
 
   function frame(now) {
-    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
+    cam.watch(performance.now());
     const T = 60 / S.bpm;
     const total = test ? TEST_PACES.length * STAGE : S.mins * 60;
 
@@ -1061,7 +1142,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
           trackedTime += dt;
           if (sync >= 0.8) syncedTime += dt;
         }
-        if (!test && S.auto && S.camera) autoStep(dt, wrapped);
+        if (!test && S.auto && S.camera && !cam.sim) autoStep(dt, wrapped);
         if (test) {
           const st = elapsed - test.idx * STAGE, r = cam.resonance;
           if (cam.state === 'reading' && r && st > SETTLE) {
@@ -1094,7 +1175,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
 
     // words
     let word, sub;
-    if (mode === 'done') { word = 'Well done'; sub = 'Breathe normally for a moment before you get up.'; }
+    if (mode === 'done') { word = endWord || 'Well done'; sub = 'Breathe normally for a moment before you get up.'; }
     else if (mode === 'paused') { word = 'Paused'; sub = pauseReason === 'hidden' ? 'Paused because the screen locked or Safari went to the background. Tap Resume.' : 'Resume when you are ready.'; }
     else {
       const inhaling = phase < INHALE;
@@ -1124,7 +1205,8 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
            : 'Once your pulse has been steady for a few breaths, the lamp turns blue as your heart rate rises and falls in step with your breathing.';
       const msg = { off: 'Begin, then rest a fingertip over the rear camera.', starting: 'Opening the camera.', error: cam.error,
         dark: 'Too dark. Turn on the flashlight or face your finger toward a bright light.',
-        nofinger: cam.torch ? 'Cover the lens shown in the preview with a fingertip.' : 'Cover the lens shown in the preview. The flash is off, so face your finger toward a bright light.',
+        nofinger: cam.torch ? 'Cover the lens shown in the preview with a fingertip.' : 'Cover the lens shown in the preview, and face your finger toward a bright light because the flash is off.',
+        stalled: 'The camera stopped sending pictures. Restarting it.',
         settling: 'Finding your pulse. Keep still, light pressure.',
         reading: cam.resonance ? 'Pulse steady.' : 'Pulse steady. Measuring over the next few breaths.' }[cam.state] || '';
       const hrText = (cam.state === 'reading' && cam.hr ? Math.round(cam.hr) + ' bpm' : 'Pulse') + (cam.sim ? ' (simulated)' : '');
@@ -1136,7 +1218,7 @@ dialog.guide::backdrop { background: rgb(10 8 7 / .78); }
       drawWave(c);
       const ln = cam.lensLabel ? 'In use: ' + cam.lensLabel.slice(0, 40) : (S.cams && S.cams.length ? '' : 'The list of cameras fills in after you begin a session and allow the camera.');
       const info = cam.fps ? Math.round(cam.fps) + ' frames a second. ' + (cam.locked.length ? 'Locked: ' + cam.locked.join(', ') + '.' : 'Safari is keeping exposure automatic; the pulse filter removes its slow drift.') : '';
-      const info2 = info + (cam.drops ? ' The phone stopped the camera ' + cam.drops + (cam.drops === 1 ? ' time' : ' times') + ' this visit; it may be running hot.' : '');
+      const info2 = info + (cam.drops ? ' The phone stopped the camera ' + cam.drops + (cam.drops === 1 ? ' time' : ' times') + ' this session; it may be running hot.' : '');
       if (info2 !== lastInfo2) { lastInfo2 = info2; lastInfo = null; }
       if (info !== lastInfo) { lastInfo = info; $('camInfo').textContent = info2; }
       if (ln !== lastLens) $('lensName').textContent = lastLens = ln;
